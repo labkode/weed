@@ -28,8 +28,7 @@ import (
 
 // startWorkers prepares the workers, and starts one to check that they can start
 func (s *Server) startWorkers() error {
-	// Workers run in /, not in this process's working directory
-	dir, err := filepath.Abs(s.Config.Directory)
+	dir, err := exportedDir(s.Config)
 	if err != nil {
 		return err
 	}
@@ -96,6 +95,15 @@ func wantCgroups(c *config.Config, l *limits.Limits) bool {
 	return c.WorkerCgroups || len(c.WorkerCgroupLimits) > 0 || l.HasCgroupLimits()
 }
 
+// exportedDir is the directory that workers serve: absolute, as they run in /, not in
+// this process's working directory; "" if they serve virtual files, and reach none
+func exportedDir(c *config.Config) (string, error) {
+	if c.Yolo {
+		return "", nil
+	}
+	return filepath.Abs(c.Directory)
+}
+
 // workerConfig is the configuration that workers serve dir with: what serving files
 // needs, and no credentials
 func workerConfig(c *config.Config, dir string) config.Config {
@@ -112,6 +120,12 @@ func workerConfig(c *config.Config, dir string) config.Config {
 		TPCMaxTransfers:       c.TPCMaxTransfers,
 		TPCMarkerInterval:     c.TPCMarkerInterval,
 		TPCStallTimeout:       c.TPCStallTimeout,
+		Yolo:                  c.Yolo,
+		YoloMaxSize:           c.YoloMaxSize,
+		YoloMaxSilence:        c.YoloMaxSilence,
+		YoloMaxTime:           c.YoloMaxTime,
+		YoloMaxRequests:       c.YoloMaxRequests,
+		YoloTPCHosts:          c.YoloTPCHosts,
 	}
 }
 
@@ -179,7 +193,7 @@ func RunStarter() error {
 	if err := worker.CheckStarter(worker.Sockets(cfg)); err != nil {
 		return sc.Fail(err)
 	}
-	dir, err := filepath.Abs(cfg.Directory)
+	dir, err := exportedDir(cfg)
 	if err != nil {
 		return sc.Fail(err)
 	}
@@ -212,6 +226,7 @@ func RunWorker() error {
 		level.Set(l)
 	}
 	h := handlers.NewWebDAVHandler(cfg.Directory, &cfg, nil)
+	h.Drop = worker.Drop
 	if cfg.TPC {
 		if h.TPC, err = newTPCEngine(&cfg); err != nil {
 			return c.Fail(err)

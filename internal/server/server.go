@@ -366,8 +366,12 @@ func (s *Server) writeGauges(w io.Writer) {
 
 // healthz reports whether the exported directory responds (a hung network
 // filesystem would otherwise only show up as hanging requests), and whether its
-// storage is mounted: the directory beneath it would answer
+// storage is mounted: the directory beneath it would answer. Virtual files have none.
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	if s.Config.Yolo {
+		fmt.Fprintln(w, "ok")
+		return
+	}
 	if s.unmounted.Load() != nil {
 		http.Error(w, "storage not mounted", http.StatusServiceUnavailable)
 		return
@@ -764,10 +768,14 @@ func (s *Server) LogStartupInfo() {
 			methods = append(methods, m.name)
 		}
 	}
+	dir := c.Directory
+	if c.Yolo {
+		dir = ""
+	}
 	v := version.Current()
 	slog.Info("starting weed", "version", v.Version, "commit", v.Revision, "commit_time", v.Time, "modified", v.Modified,
 		"build", v.Build, "go", v.Go, "platform", v.Platform, "pid", os.Getpid(), "executable", executablePath,
-		"dir", c.Directory, "tls", c.TLS, "authentication", strings.Join(methods, ","), "tpc", c.TPC,
+		"dir", dir, "tls", c.TLS, "authentication", strings.Join(methods, ","), "tpc", c.TPC,
 		"reload_interval", c.ReloadInterval)
 	s.run.mu.Lock()
 	src, loaded := s.run.source, s.run.config
@@ -795,6 +803,10 @@ func (s *Server) LogStartupInfo() {
 	if c.TPC {
 		slog.Info("third-party copy", "max_transfers", c.TPCMaxTransfers, "allow_http", c.TPCAllowHTTP,
 			"allow_local", c.TPCAllowLocal, "allow_private", c.TPCAllowPrivate)
+	}
+	if c.Yolo {
+		slog.Warn("yolo mode, for tests: weed serves virtual files, and no real ones (yolo.enabled)", "max_size", c.YoloMaxSize,
+			"max_silence", c.YoloMaxSilence, "max_time", c.YoloMaxTime, "max_requests", c.YoloMaxRequests, "tpc_hosts", c.YoloTPCHosts)
 	}
 	if c.Anonymous {
 		slog.Warn("requests without credentials are served, read-write, as nobody (server.anonymous)", "address", c.Address)

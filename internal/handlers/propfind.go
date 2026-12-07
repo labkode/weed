@@ -228,7 +228,7 @@ func (h *WebDAVHandler) handlePropfind(w http.ResponseWriter, r *http.Request, t
 	m.w.Reset(w)
 	m.pf = &pf
 	defer m.release()
-	m.w.WriteString(`<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:">`)
+	m.w.WriteString(multistatusStart)
 
 	// The href of name, and the start of those of its entries
 	m.dir = appendHref(m.dir[:0], path.Join(davreq.Prefix, name))
@@ -272,6 +272,22 @@ func (h *WebDAVHandler) handlePropfind(w http.ResponseWriter, r *http.Request, t
 }
 
 var slash = []byte("/")
+
+const multistatusStart = `<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:">`
+
+// answerPropfind answers a PROPFIND with res alone
+func answerPropfind(w http.ResponseWriter, pf *propfind, res *resource) {
+	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
+	w.WriteHeader(webdav.StatusMulti)
+	m := multistatuses.Get().(*multistatus)
+	m.w.Reset(w)
+	m.pf = pf
+	defer m.release()
+	m.w.WriteString(multistatusStart)
+	m.response(res)
+	m.w.WriteString(`</D:multistatus>`)
+	m.w.Flush()
+}
 
 // multistatus writes the body of a 207 answer to PROPFIND. They are reused, with
 // their buffers.

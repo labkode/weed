@@ -72,6 +72,7 @@ A COPY makes weed connect wherever its client says. So that it cannot be used to
 - Remote endpoints must be https://, unless `tpc.allow_http`.
 - Loopback, link-local and multicast addresses, and 0.0.0.0/8, are refused unless `tpc.allow_local` (for tests only).
 - Private addresses (RFC 1918, fc00::/7), shared addresses (100.64.0.0/10), the other special-purpose ranges of RFC 6890, and IPv6 addresses that embed IPv4 ones (NAT64, 6to4, Teredo) are refused unless `tpc.allow_private`. IPv4-mapped IPv6 addresses count as IPv4.
+- In yolo mode, every server is refused but those of `yolo.tpc_hosts` (see [Virtual files](yolo.html#limits)).
 - The unspecified address is always refused.
 
 If your storage endpoints talk over a private network, set `tpc.allow_private`, and protect the services on that network otherwise. weed follows at most 10 redirects, never to http:// when that is not allowed, and never one that changes the method.

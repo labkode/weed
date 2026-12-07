@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.1</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -55,6 +55,7 @@
 			<li><a href="tpc.html">Third-party copy</a></li>
 			<li><a href="storage.html">Storage and checksums</a></li>
 			<li><a href="performance.html">Performance</a></li>
+			<li><a href="yolo.html">Virtual files</a></li>
 		</ul>
 	</div>
 	<div class="nav">
@@ -115,7 +116,7 @@
 <tr>
 <td>/webdav/...</td>
 <td>required, unless anonymous</td>
-<td>The exported directory, with WebDAV (RFC 4918), checksums (RFC 9530 and 3230) and third-party copy. POST with Content-Type application/macaroon-request asks for a macaroon (see <a href="authentication.html#macaroons">Authentication</a>).</td>
+<td>The exported directory, or <a href="yolo.html">virtual files</a>, with WebDAV (RFC 4918), checksums (RFC 9530 and 3230) and third-party copy. POST with Content-Type application/macaroon-request asks for a macaroon (see <a href="authentication.html#macaroons">Authentication</a>).</td>
 </tr>
 <tr>
 <td>/proc/whoami</td>
@@ -150,7 +151,7 @@
 <tr>
 <td>/healthz</td>
 <td>none</td>
-<td>"ok" if the exported directory responds and its storage is mounted, 503 otherwise (see <a href="monitoring.html#healthz">Monitoring</a>).</td>
+<td>"ok" if the exported directory responds and its storage is mounted, or weed serves virtual files; 503 otherwise (see <a href="monitoring.html#healthz">Monitoring</a>).</td>
 </tr>
 <tr>
 <td>/</td>
@@ -197,6 +198,7 @@
 </table>
 <p>None of these require authentication: serve them on localhost or a management network.</p>
 <h2 id="webdav">WebDAV methods</h2>
+<p>These are for a directory. <a href="yolo.html">Virtual files</a> are read, and pushed to other servers; what is uploaded in their place is thrown away. They have no locks.</p>
 <table>
 <thead>
 <tr>
@@ -249,6 +251,10 @@
 </thead>
 <tbody>
 <tr>
+<td>400</td>
+<td>the name of a virtual file that weed does not understand, or of a directory of <a href="yolo.html#uploads">uploads</a> that are thrown away, or that asks for more than its limits (see <a href="yolo.html#limits">Virtual files</a>); a malformed request</td>
+</tr>
+<tr>
 <td>401</td>
 <td>no credentials, or credentials that are not valid: wrong password, expired or untrusted token, certificate that is revoked or of an unknown CA</td>
 </tr>
@@ -257,12 +263,20 @@
 <td>valid credentials that do not allow the request: not in the grid-mapfile, no usable Unix account, scopes or caveats that do not cover it, a banned user; or the filesystem refuses the account</td>
 </tr>
 <tr>
+<td>405</td>
+<td>GET of a directory, FIFO or device; changing a virtual file, or reading an <a href="yolo.html#uploads">upload</a> that was thrown away</td>
+</tr>
+<tr>
 <td>406</td>
 <td>a Repr-Digest without any supported algorithm</td>
 </tr>
 <tr>
 <td>412</td>
 <td>an upload that does not match its Repr-Digest; a failed If-Match or If-None-Match; Overwrite: F onto an existing resource</td>
+</tr>
+<tr>
+<td>413</td>
+<td>in yolo mode, an upload larger than <code>yolo.max_size</code>, or that would take longer than <code>yolo.max_time</code></td>
 </tr>
 <tr>
 <td>423</td>
@@ -274,10 +288,11 @@
 </tr>
 <tr>
 <td>503</td>
-<td>no worker for the account (<code>unix_users.max_workers</code>), too many third-party copies (<code>tpc.max_transfers</code>), with Retry-After; storage not responding (/healthz), the storage of the exported directory not mounted</td>
+<td>no worker for the account (<code>unix_users.max_workers</code>), too many third-party copies (<code>tpc.max_transfers</code>) or requests for virtual files (<code>yolo.max_requests</code>), with Retry-After; storage not responding (/healthz), the storage of the exported directory not mounted</td>
 </tr>
 </tbody>
 </table>
+<p>The name of a virtual file can ask for any status from 400 to 599 (see <a href="yolo.html#names">Virtual files</a>).</p>
 </div>
 <!-- end content -->
 </body>

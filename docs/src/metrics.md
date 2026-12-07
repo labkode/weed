@@ -25,6 +25,12 @@ weed serves these metrics at /metrics on `server.metrics_address`, in the Promet
 | [`weed_tpc_active_transfers`]{#weed_tpc_active_transfers} | gauge | mode | Third-party copies in progress, by mode. |
 | [`weed_tpc_rejected_total`]{#weed_tpc_rejected_total} | counter |  | Third-party copies refused (503) because `tpc.max_transfers` were already running. |
 
+## Virtual files {#yolo}
+
+| Metric | Type | Labels | Meaning |
+|----|----|----|----|
+| [`weed_yolo_requests_total`]{#weed_yolo_requests_total} | counter | result | Requests for [virtual files](yolo.html), and uploads that are thrown away, by result: served; failed, as the name asks; dropped before the end of the data, as the name asks or after `yolo.max_time`; refused, a name or a request that weed does not serve; busy, with `yolo.max_requests` in progress. |
+
 ## Workers
 
 | Metric | Type | Labels | Meaning |

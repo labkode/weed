@@ -895,6 +895,23 @@ nothing.
   TcpExtListenOverflows grows (it stayed 0 with 8192 clients).
 
 
+Virtual files
+
+In yolo mode ([yolo] enabled), for tests, weed serves files that are on no storage
+(internal/yolo), and no others: not server.dir, which must not be set. Their names say
+what they are, and how they misbehave:
+
+    /webdav/100gb-latency20s      100 GB, every answer 20 seconds late
+    /webdav/4gb-fail503p30_0001   4 GB, 30% of the requests fail with 503
+    /webdav/null/ok/...           uploads, which are thrown away
+    /webdav/null/fail507p10/...   uploads, 10% of which fail with 507
+    /webdav/null/cut10mb-latency2s/...   both at once: words combine
+
+Their content is made as it is sent, and their adler32 computed from their names. A name
+that asks for more than yolo.max_size, max_silence or max_time gets 400. The guide's
+Virtual files page has the words, and what they are for.
+
+
 Testing
 
     make test          unit and end-to-end tests (go test -race ./...); the tests of

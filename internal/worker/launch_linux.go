@@ -304,8 +304,8 @@ func startConfined(cmd *exec.Cmd, rules *landlock.Ruleset, s seccomp.Sockets) er
 // directory, so that only it waits if the storage does not answer, not the starts of
 // workers.
 type confiner struct {
-	dir   string
-	rules []landlock.Rule // the exported directory first (see Rules)
+	dir   string          // "" if there is none
+	rules []landlock.Rule // the exported directory first, if any (see Rules)
 	nw    landlock.Net
 	onDir func(fileID, error)
 	done  chan struct{}
@@ -371,7 +371,11 @@ func (c *confiner) watch(first chan<- struct{}) {
 func (c *confiner) close() { close(c.done) }
 
 func (c *confiner) check() {
-	id, err := identify(unix.AT_FDCWD, c.dir)
+	var id fileID
+	var err error
+	if c.dir != "" {
+		id, err = identify(unix.AT_FDCWD, c.dir)
+	}
 	c.mu.Lock()
 	cur := c.current
 	c.mu.Unlock()
@@ -401,14 +405,17 @@ func (c *confiner) check() {
 func (c *confiner) confine() (*confinement, error) {
 	next := &confinement{}
 	rules := slices.Clone(c.rules)
-	fd, err := unix.Open(rules[0].Path, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		rules = rules[1:]
-	} else {
-		f := os.NewFile(uintptr(fd), rules[0].Path)
-		defer f.Close()
-		next.dir, _ = identify(fd, "")
-		rules[0].File = f
+	var err error
+	if c.dir != "" {
+		var fd int
+		if fd, err = unix.Open(rules[0].Path, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0); err != nil {
+			rules = rules[1:]
+		} else {
+			f := os.NewFile(uintptr(fd), rules[0].Path)
+			defer f.Close()
+			next.dir, _ = identify(fd, "")
+			rules[0].File = f
+		}
 	}
 	// Once the directory has been on a storage of its own, at startup or mounted
 	// since, it is not served from the file system of / again

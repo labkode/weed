@@ -46,6 +46,11 @@ type WebDAVHandler struct {
 	FS        davfs.FS
 	// TPC runs third-party copies; nil when TPC is disabled
 	TPC *tpc.Engine
+	// yolo serves virtual files, and then nothing serves FS; nil when they are disabled
+	yolo *yoloFiles
+	// Drop drops the connection of a request that has had no answer, rather than
+	// answer it; nil: http.ErrAbortHandler does
+	Drop func(http.ResponseWriter)
 }
 
 // NewWebDAVHandler creates a new WebDAV handler
@@ -75,6 +80,7 @@ func NewWebDAVHandler(directory string, cfg *config.Config, authStore *auth.Auth
 		Config:    cfg,
 		AuthStore: authStore,
 		FS:        fs,
+		yolo:      newYoloFiles(cfg),
 	}
 }
 
@@ -85,6 +91,15 @@ func (h *WebDAVHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !davreq.IsClean(r.URL.Path) {
 		slog.WarnContext(r.Context(), "non-canonical path refused", "path", r.URL.Path)
 		http.Error(w, "Non-canonical path", http.StatusBadRequest)
+		return
+	}
+	// Virtual files are on no storage, and weed that serves them opens none
+	if h.yolo != nil {
+		if davreq.IsMacaroonRequest(r) {
+			h.handleMacaroonRequest(w, r)
+			return
+		}
+		h.serveYolo(w, r)
 		return
 	}
 	// The exported directory, opened for this request: no name leads out of it
@@ -117,14 +132,9 @@ func (h *WebDAVHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case "PROPFIND":
-		// Reject infinite depth PROPFIND requests (an absent Depth means infinity)
-		depth := r.Header.Get("Depth")
-		if depth == "infinity" || depth == "" {
-			slog.InfoContext(r.Context(), "PROPFIND with infinite depth refused", "path", r.URL.Path)
-			http.Error(w, "Infinite depth PROPFIND requests are not allowed", http.StatusForbidden)
-			return
+		if !infiniteDepth(w, r) {
+			h.handlePropfind(w, r, tree)
 		}
-		h.handlePropfind(w, r, tree)
 		return
 	case http.MethodPut:
 		h.handlePut(w, r, tree)
@@ -149,6 +159,16 @@ func (h *WebDAVHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveDAV(w, r, tree)
+}
+
+// infiniteDepth refuses a PROPFIND of infinite depth, which an absent Depth means
+func infiniteDepth(w http.ResponseWriter, r *http.Request) bool {
+	if depth := r.Header.Get("Depth"); depth != "infinity" && depth != "" {
+		return false
+	}
+	slog.InfoContext(r.Context(), "PROPFIND with infinite depth refused", "path", r.URL.Path)
+	http.Error(w, "Infinite depth PROPFIND requests are not allowed", http.StatusForbidden)
+	return true
 }
 
 // mayLock refuses to lock an existing resource that the user cannot write: the lock
@@ -590,20 +610,7 @@ func (h *WebDAVHandler) handleCopyMove(w http.ResponseWriter, r *http.Request, t
 
 // handleTPC validates a third-party copy request and hands it to the TPC engine
 func (h *WebDAVHandler) handleTPC(w http.ResponseWriter, r *http.Request, target davreq.Target, tree *davfs.Tree) {
-	if h.TPC == nil {
-		http.Error(w, "Third-party copy is not enabled on this server", http.StatusNotImplemented)
-		return
-	}
-	if err := h.TPC.ValidateRemote(target.Remote); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if cred := r.Header.Get("Credential"); cred != "" && !strings.EqualFold(cred, "none") {
-		http.Error(w, fmt.Sprintf("Credential %q is not supported: credential delegation is not available; use Credential: none with TransferHeaderAuthorization", cred),
-			http.StatusNotImplemented)
-		return
-	}
-	expected, reprDigest, ok := expectedDigests(w, r)
+	job, ok := h.newTPCJob(w, r, target)
 	if !ok {
 		return
 	}
@@ -616,15 +623,7 @@ func (h *WebDAVHandler) handleTPC(w http.ResponseWriter, r *http.Request, target
 		http.NotFound(w, r)
 		return
 	}
-
-	job := &tpc.Job{
-		Remote:     target.Remote,
-		Local:      tree,
-		Name:       name,
-		Header:     tpc.TransferHeaders(r.Header),
-		Expected:   expected,
-		ReprDigest: reprDigest,
-	}
+	job.Local, job.Name = tree, name
 	fi, statErr := tree.Stat(r.Context(), name)
 	if errors.Is(statErr, fs.ErrPermission) {
 		http.Error(w, "Permission denied", http.StatusForbidden)
@@ -670,6 +669,34 @@ func (h *WebDAVHandler) handleTPC(w http.ResponseWriter, r *http.Request, target
 	}
 
 	h.TPC.Serve(w, r, job)
+}
+
+// newTPCJob returns the third-party copy that r asks for, but for the file it copies,
+// or answers why there is none
+func (h *WebDAVHandler) newTPCJob(w http.ResponseWriter, r *http.Request, target davreq.Target) (*tpc.Job, bool) {
+	if h.TPC == nil {
+		http.Error(w, "Third-party copy is not enabled on this server", http.StatusNotImplemented)
+		return nil, false
+	}
+	if err := h.TPC.ValidateRemote(target.Remote); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+	if cred := r.Header.Get("Credential"); cred != "" && !strings.EqualFold(cred, "none") {
+		http.Error(w, fmt.Sprintf("Credential %q is not supported: credential delegation is not available; use Credential: none with TransferHeaderAuthorization", cred),
+			http.StatusNotImplemented)
+		return nil, false
+	}
+	expected, reprDigest, ok := expectedDigests(w, r)
+	if !ok {
+		return nil, false
+	}
+	return &tpc.Job{
+		Remote:     target.Remote,
+		Header:     tpc.TransferHeaders(r.Header),
+		Expected:   expected,
+		ReprDigest: reprDigest,
+	}, true
 }
 
 // IndexHandler serves the server info page with authenticated user info

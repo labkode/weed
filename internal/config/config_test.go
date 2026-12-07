@@ -234,7 +234,22 @@ func TestValidate(t *testing.T) {
 		"OIDC without tokens": {func(c *Config) {
 			c.OIDCAuth, c.OIDCIssuer, c.OIDCClientID, c.OIDCClientSecret, c.OIDCRedirectURL = true, "https://issuer", "weed", "s", "https://weed/oidc_redirect"
 		}, "oidc needs tokens.issuers"},
-		"TPC without transfers":  {func(c *Config) { c.TPC, c.TPCMaxTransfers = true, 0 }, "tpc.max_transfers"},
+		"TPC without transfers": {func(c *Config) { c.TPC, c.TPCMaxTransfers = true, 0 }, "tpc.max_transfers"},
+		"virtual files": {func(c *Config) {
+			c.Yolo, c.YoloTPCHosts = true, []string{"eos.example.org", "*.example.net", "192.0.2.1"}
+		}, ""},
+		"a size without a unit":  {func(c *Config) { c.Yolo, c.YoloMaxSize = true, "1000" }, "yolo.max_size"},
+		"too large a size":       {func(c *Config) { c.Yolo, c.YoloMaxSize = true, "101TB" }, "yolo.max_size must be from 1B to 100TB"},
+		"no size":                {func(c *Config) { c.Yolo, c.YoloMaxSize = true, "0B" }, "yolo.max_size"},
+		"no silence":             {func(c *Config) { c.Yolo, c.YoloMaxSilence = true, 0 }, "yolo.max_silence"},
+		"no time":                {func(c *Config) { c.Yolo, c.YoloMaxTime = true, 0 }, "yolo.max_time"},
+		"no virtual requests":    {func(c *Config) { c.Yolo, c.YoloMaxRequests = true, 0 }, "yolo.max_requests"},
+		"a TPC host's port":      {func(c *Config) { c.Yolo, c.YoloTPCHosts = true, []string{"eos.example.org:443"} }, "yolo.tpc_hosts"},
+		"a TPC host's URL":       {func(c *Config) { c.Yolo, c.YoloTPCHosts = true, []string{"https://eos.example.org"} }, "yolo.tpc_hosts"},
+		"any TPC host":           {func(c *Config) { c.Yolo, c.YoloTPCHosts = true, []string{"*"} }, "yolo.tpc_hosts"},
+		"virtual and real files": {func(c *Config) { c.Yolo, c.Directory = true, "/data" }, "either virtual files or a directory"},
+		"virtual files, mounted": {func(c *Config) { c.Yolo, c.RequireMount = true, true }, "either virtual files or a directory"},
+		"virtual files disabled": {func(c *Config) { c.YoloMaxSize = "" }, ""},
 		"token CAs, no issuers":  {func(c *Config) { c.TokenCAPath = "ca.pem" }, "tokens.issuers"},
 		"negative reload period": {func(c *Config) { c.ReloadInterval = -time.Second }, "server.reload_interval"},
 		"log level":              {func(c *Config) { c.LogLevel = "DEBUG" }, ""},

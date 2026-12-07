@@ -41,6 +41,8 @@ start_weed b 8444
 mkdir -p /srv/c/interop /srv/c/robot && chown interop: /srv/c/interop && chown robot: /srv/c/robot && chmod 700 /srv/c/robot
 printf '[{"issuer": "%s", "audiences": ["https://localhost:8447"], "users": [{"group": "/interop/robots", "user": "robot"}]}]' $ISS >issuers-c.json
 ISSUERS=issuers-c.json LOG_FORMAT=json METRICS=localhost:9101 start_weed c 8447 '[unix_users]' 'idle_timeout = "3s"'
+# V serves virtual files
+DIR= start_weed v 8448 '[yolo]' 'enabled = true' 'tpc_hosts = ["localhost"]' 'max_silence = "3s"'
 
 # XRootD as a production-like WLCG endpoint: X.509 over HTTPS, macaroons, tokens, HTTP-TPC.
 # It runs as the xrootd user, which needs a writable working directory.
@@ -86,9 +88,9 @@ tpc.allow private
 CFG
 (cd $XRD && xrootd -c $W/xrootd.cfg -l $XRD/xrootd.log -R xrootd -n interop -b)
 
-A=davs://localhost:8443/webdav B=davs://localhost:8444/webdav X=davs://localhost:8445/srv/x C=davs://localhost:8447/webdav
+A=davs://localhost:8443/webdav B=davs://localhost:8444/webdav X=davs://localhost:8445/srv/x C=davs://localhost:8447/webdav V=davs://localhost:8448/webdav
 https() { echo "${1/davs:/https:}"; }
-for url in $A $B $X $C; do
+for url in $A $B $X $C $V; do
 	for i in $(seq 50); do
 		curl -s -o /dev/null --capath $CERTS "$(https $url)/" && break
 		sleep 0.2
@@ -167,6 +169,52 @@ check "weed pulls from XRootD (gfal2)" gfal-copy -f --copy-mode pull "${TPC[@]}"
 check "weed's copy matches" cmp f.bin /srv/b/from-xrootd-pull.bin
 check "weed pushes to XRootD (gfal2)" gfal-copy -f --copy-mode push "${TPC[@]}" -K ADLER32 $A/g.bin $X/from-weed-push.bin
 check "XRootD's copy matches" cmp f.bin /srv/x/from-weed-push.bin
+
+echo "== virtual files"
+Y=$V/test/ab/cd # in the directories that Rucio adds
+check "gfal-stat" sh -c "gfal-stat $Y/20mb_1.root | grep -q 'Size: 20000000'"
+check "gfal-copy download, checking its adler32" gfal-copy -f -K ADLER32 $Y/20mb_1.root file://$W/y.bin
+YSUM=$(adler y.bin)
+check "gfal-sum adler32, of a file that is on no disk" sh -c "gfal-sum $Y/20mb_1.root ADLER32 | grep -q ' $YSUM\$'"
+check "gfal-sum adler32 of 1 TB, at once" timeout 5 gfal-sum $Y/1tb ADLER32
+check "davix-get matches" sh -c "davix-get $DAVIX $Y/20mb_1.root y2.bin && cmp y.bin y2.bin"
+check "a label is another file" sh -c "gfal-copy -f $Y/20mb_2.root file://$W/y2.bin && ! cmp -s y.bin y2.bin"
+check "gfal-copy finds one wrong byte" sh -c "! gfal-copy -f -K ADLER32 $Y/20mb-corrupt10mb file://$W/y2.bin 2>y.err && grep -qi checksum y.err"
+check "gfal-copy finds a wrong checksum" sh -c "! gfal-copy -f -K ADLER32 $Y/20mb-badsum file://$W/y2.bin 2>y.err && grep -qi checksum y.err"
+check "a lost file is one for gfal-stat" sh -c "! gfal-stat $Y/20mb-fail404 2>y.err && grep -qi 'no such file' y.err"
+check "a name that weed refuses is not" sh -c "! gfal-stat $Y/5tb 2>y.err && ! grep -qi 'no such file' y.err"
+check "curl resumes a download that was cut" sh -c "rm -f y2.bin; $CURL -o y2.bin $(https $Y)/20mb-cut7mb_1.root; [ \$(stat -c %s y2.bin) = 7000000 ] &&
+	$CURL -C - -o y2.bin $(https $Y)/20mb-cut7mb_1.root && cmp y.bin y2.bin"
+check "weed pushes to XRootD (gfal2)" gfal-copy -f --copy-mode push "${TPC[@]}" -K ADLER32 $Y/20mb_1.root $X/yolo-push.bin
+check "...same content" cmp y.bin /srv/x/yolo-push.bin
+check "XRootD pulls from weed (gfal2)" gfal-copy -f --copy-mode pull "${TPC[@]}" -K ADLER32 $Y/20mb_1.root $X/yolo-pull.bin
+check "...same content" cmp y.bin /srv/x/yolo-pull.bin
+check "weed pulls from weed (gfal2)" gfal-copy -f --copy-mode pull "${TPC[@]}" -K ADLER32 $Y/20mb_1.root $B/yolo-pull.bin
+check "a copy that is cut fails" sh -c "! gfal-copy -f --copy-mode push ${TPC[*]@Q} $Y/20mb-cut7mb $X/yolo-cut.bin"
+check "a copy with a wrong byte fails" sh -c "! gfal-copy -f --copy-mode pull ${TPC[*]@Q} -K ADLER32 $Y/20mb-corrupt7mb $B/yolo-bad.bin 2>y.err && grep -q 'CHECKSUM MISMATCH' y.err"
+check "an upload to one fails" sh -c "! gfal-copy -f file://$W/y.bin $Y/20mb_1.root"
+N=$V/null
+check "gfal-copy upload, thrown away, checking its adler32" gfal-copy -p -K ADLER32 file://$W/f.bin $N/ok/test/ab/cd/f.bin
+check "...gfal-stat" sh -c "gfal-stat $N/ok/test/ab/cd/f.bin | grep -q 'Size: 5000000'"
+check "...gfal-sum" sh -c "gfal-sum $N/ok/test/ab/cd/f.bin ADLER32 | grep -q ' $SUM\$'"
+check "...again without -f fails" sh -c "! gfal-copy -K ADLER32 file://$W/f.bin $N/ok/test/ab/cd/f.bin"
+check "...with -f" gfal-copy -f -K ADLER32 file://$W/f.bin $N/ok/test/ab/cd/f.bin
+check "...download fails" sh -c "! gfal-copy -f $N/ok/test/ab/cd/f.bin file://$W/y2.bin"
+check "...gfal-rename, as rucio upload does" sh -c "gfal-rename $N/ok/test/ab/cd/f.bin $N/ok/test/ab/cd/g.bin && gfal-stat $N/ok/test/ab/cd/g.bin && ! gfal-stat $N/ok/test/ab/cd/f.bin"
+check "...gfal-rm" sh -c "gfal-rm $N/ok/test/ab/cd/g.bin && ! gfal-stat $N/ok/test/ab/cd/g.bin"
+check "davix-put" davix-put $DAVIX f.bin $N/ok/davix.bin
+check "gfal-mkdir" gfal-mkdir -p $N/ok/a/b/c
+check "gfal-copy of a file to a full disk fails" sh -c "! gfal-copy -f file://$W/f.bin $N/fail507/f.bin 2>y.err && grep -qiE '507|space|insufficient' y.err"
+check "gfal-copy upload that is cut fails" sh -c "! gfal-copy -f file://$W/f.bin $N/cut1mb/f.bin && ! gfal-stat $N/cut1mb/f.bin"
+check "gfal-copy finds that an upload arrived wrong" sh -c "! gfal-copy -f -K ADLER32 file://$W/f.bin $N/badsum/f.bin 2>y.err && grep -qi checksum y.err"
+check "weed pulls from XRootD, and throws it away (gfal2)" gfal-copy -f -p --copy-mode pull "${TPC[@]}" -K ADLER32 $X/from-weed.bin $N/ok/pull/x.bin
+check "weed pulls from weed (gfal2)" gfal-copy -f --copy-mode pull "${TPC[@]}" -K ADLER32 $A/g.bin $N/ok/pull/a.bin
+check "XRootD pushes to weed (gfal2)" gfal-copy -f --copy-mode push "${TPC[@]}" -K ADLER32 $X/from-weed.bin $N/ok/push-x.bin
+check "weed pushes to weed (gfal2)" gfal-copy -f --copy-mode push "${TPC[@]}" -K ADLER32 $A/g.bin $N/ok/push-a.bin
+check "weed pulls slowly (gfal2)" gfal-copy -f --copy-mode pull "${TPC[@]}" -K ADLER32 $B/yolo-pull.bin $N/rate50mb/y.bin
+check "a pull that is cut fails" sh -c "! gfal-copy -f --copy-mode pull ${TPC[*]@Q} $A/g.bin $N/cut1mb/a.bin"
+check "weed does not start with a directory too" sh -c "sed 's|^\[server\]|&\ndir = \"/srv/a\"|' weed-v.toml >both.toml && chmod 600 both.toml &&
+	! weed check -config both.toml 2>check.err && grep -q 'either virtual files or a directory' check.err"
 
 echo "== data-integrity extension (curl)"
 REPR="adler=:$(python3 -c "import base64; print(base64.b64encode(bytes.fromhex('$SUM')).decode())"):"
@@ -353,7 +401,7 @@ kill $Q_PID
 echo
 echo "$pass passed, $fail failed"
 if [ $fail -gt 0 ]; then
-	for log in $W/weed-a.log $W/weed-b.log $W/weed-c.log $(find $XRD -name xrootd.log); do
+	for log in $W/weed-a.log $W/weed-b.log $W/weed-c.log $W/weed-v.log $(find $XRD -name xrootd.log); do
 		echo "--- tail $log"
 		tail -30 $log
 	done

@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.1</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -55,6 +55,7 @@
 			<li><a href="tpc.html">Third-party copy</a></li>
 			<li><a href="storage.html">Storage and checksums</a></li>
 			<li><a href="performance.html">Performance</a></li>
+			<li><a href="yolo.html">Virtual files</a></li>
 		</ul>
 	</div>
 	<div class="nav">
@@ -118,7 +119,7 @@ metrics_address = &quot;localhost:9180&quot;</code></pre>
 </ul>
 <p>It needs no other software, and loads nothing from elsewhere. weed counts the bytes of a transfer when it ends, so the charts of rates average over 10 seconds, and a long transfer counts when it ends. For history beyond the page, scrape /metrics with Prometheus (see below).</p>
 <h2 id="healthz">/healthz</h2>
-<p>/healthz answers "ok" (200) when the exported directory responds, and 503 when it does not, or not within 5 seconds: a hung network filesystem otherwise shows only as hanging requests. It answers 503 too while the storage of the exported directory is not mounted (see <a href="installation.html#mounted">Installation</a>). It is also on the main port, for load balancers. While the directory does not answer, weed looks at it again only once the look in progress has returned, however often /healthz is called: each look waits in the kernel with a thread of weed's, until the storage answers.</p>
+<p>/healthz answers "ok" (200) when the exported directory responds, and 503 when it does not, or not within 5 seconds: a hung network filesystem otherwise shows only as hanging requests. It answers 503 too while the storage of the exported directory is not mounted (see <a href="installation.html#mounted">Installation</a>). It is also on the main port, for load balancers. While the directory does not answer, weed looks at it again only once the look in progress has returned, however often /healthz is called: each look waits in the kernel with a thread of weed's, until the storage answers. In <a href="yolo.html">yolo mode</a>, which has no storage, it always answers "ok".</p>
 <pre><code>$ curl -s https://weed.example.org/healthz
 ok</code></pre>
 <h2 id="status">/status</h2>

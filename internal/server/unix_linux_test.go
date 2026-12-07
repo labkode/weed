@@ -1026,6 +1026,43 @@ func TestBanStopsWorkers(t *testing.T) {
 	}
 }
 
+// Virtual files behave through a worker as they do without: what comes before they stop
+// reaches the client, and the front process counts the worker's requests
+func TestWorkerYolo(t *testing.T) {
+	n := newUnixNode(t, withYolo)
+	testYoloCut(t, n.node)
+	n = newUnixNode(t, func(cfg *config.Config) {
+		withYolo(cfg)
+		cfg.YoloMaxSilence = 20 * time.Second
+	})
+	testYoloStall(t, n.node)
+	// A client that goes ends its request in the worker
+	eventually(t, "the requests to end", func() bool {
+		ws := n.srv.Workers.Workers()
+		return len(ws) == 1 && ws[0].Requests == 0
+	})
+	if status := n.status("GET", "/5gb", ""); status != 400 {
+		t.Errorf("a name beyond the limits: %d", status)
+	}
+
+	// Uploads too, which the worker of their account remembers
+	n = newUnixNode(t, withYolo)
+	testYoloUpload(t, n.node)
+	testYoloUploadDropped(t, n.node)
+	testYoloTime(t, newUnixNode(t, withShortTime).node)
+
+	// Workers have no directory: that weed runs in /, which it does not export, is no
+	// matter
+	t.Chdir("/")
+	n = newUnixNode(t, withYolo)
+	if _, body := n.do("GET", "/1kb", ""); len(body) != 1000 {
+		t.Errorf("run in /: %d bytes", len(body))
+	}
+	if resp, _ := n.do("GET", n.ts.URL+"/healthz", ""); resp.StatusCode != 200 {
+		t.Errorf("/healthz: %d", resp.StatusCode)
+	}
+}
+
 // A write that the storage refuses for lack of space gets 507, not 500 nor 403, and
 // is counted: an upload, the files that a COPY writes, a collection
 func TestUnixNoSpace(t *testing.T) {

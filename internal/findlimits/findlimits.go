@@ -119,6 +119,9 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *cfgFile == "" {
 			return fail(errors.New("no configuration (-config) and no storage to measure (-dir)"))
 		}
+		if cfg.Yolo {
+			return fail(errors.New("weed serves virtual files (yolo.enabled): there is no storage to measure, unless -dir names one"))
+		}
 		*dir = cfg.Directory
 	}
 	// As weed resolves it; and the mounts and the test weed's configuration name it

@@ -90,6 +90,13 @@ type Job struct {
 	// it (destination for Pull, source for Push)
 	Local *davfs.Tree
 	Name  string
+	// Open, if set, opens what a push sends instead: Size bytes, on no storage
+	Open func(context.Context) (io.ReadCloser, error)
+	Size int64
+	// Receive, if set, reads the data of a pull from what the source sends, and Received
+	// is then given its size and digests: no file is stored
+	Receive  func(context.Context, io.Reader) io.Reader
+	Received func(int64, digest.Set) error
 	// Header is sent to the remote endpoint
 	Header http.Header
 	// Expected holds the digests the client asserted in Repr-Digest (may be empty)
@@ -420,17 +427,23 @@ func (e *Engine) pull(ctx context.Context, job *Job, p *progress) error {
 		}
 	}
 
-	af, err := job.Local.CreateAtomic(ctx, job.Name, 0666)
-	if err != nil {
-		return fmt.Errorf("cannot create local file: %w", err)
+	var af *davfs.AtomicFile
+	var dst, src = io.Discard, io.Reader(resp.Body)
+	if job.Receive != nil {
+		src = job.Receive(ctx, src)
+	} else {
+		if af, err = job.Local.CreateAtomic(ctx, job.Name, 0666); err != nil {
+			return fmt.Errorf("cannot create local file: %w", err)
+		}
+		defer af.Abort()
+		dst = af
 	}
-	defer af.Abort()
 
 	// adler32 is always computed: it is cheap and is the checksum WLCG asks for afterwards
 	hasher := digest.NewHasher(append([]string{digest.Adler}, job.Expected.Algorithms()...)...)
 	counter := new(atomic.Int64)
 	p.counter.Store(counter)
-	n, readErr, writeErr := digest.Copy(af, &countingReader{r: resp.Body, n: counter}, hasher)
+	n, readErr, writeErr := digest.Copy(dst, &countingReader{r: src, n: counter}, hasher)
 	if writeErr != nil {
 		return fmt.Errorf("writing local file after %d bytes: %w", n, writeErr)
 	}
@@ -446,10 +459,13 @@ func (e *Engine) pull(ctx context.Context, job *Job, p *progress) error {
 		return fmt.Errorf("file not saved: %w: received data has %s %x, client expects %x", ErrChecksumMismatch,
 			alg, sums[alg], job.Expected[alg])
 	}
-	digest.Store(af.File, sums)
-	commit := af.Commit
-	if job.NoReplace {
-		commit = af.CommitNoReplace
+	commit := func() error { return job.Received(n, sums) }
+	if job.Receive == nil {
+		digest.Store(af.File, sums)
+		commit = af.Commit
+		if job.NoReplace {
+			commit = af.CommitNoReplace
+		}
 	}
 	if err := commit(); err != nil {
 		if errors.Is(err, os.ErrExist) {
@@ -461,16 +477,20 @@ func (e *Engine) pull(ctx context.Context, job *Job, p *progress) error {
 }
 
 func (e *Engine) push(ctx context.Context, job *Job, p *progress) error {
-	f, err := job.Local.Open(ctx, job.Name)
-	if err != nil {
-		return err
+	open, size := job.Open, job.Size
+	if open == nil {
+		f, err := job.Local.Open(ctx, job.Name)
+		if err != nil {
+			return err
+		}
+		fi, err := f.Stat()
+		f.Close()
+		if err != nil {
+			return err
+		}
+		size = fi.Size()
+		open = func(ctx context.Context) (io.ReadCloser, error) { return job.Local.Open(ctx, job.Name) }
 	}
-	fi, err := f.Stat()
-	f.Close()
-	if err != nil {
-		return err
-	}
-	size := fi.Size()
 
 	// Each attempt (the first PUT, and any retry after a 307/308 redirect) reads the
 	// file afresh with its own counter and hasher
@@ -482,7 +502,7 @@ func (e *Engine) push(ctx context.Context, job *Job, p *progress) error {
 	}
 	var last *attempt
 	newBody := func() (io.ReadCloser, error) {
-		f, err := job.Local.Open(ctx, job.Name)
+		f, err := open(ctx)
 		if err != nil {
 			return nil, err
 		}

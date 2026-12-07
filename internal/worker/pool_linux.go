@@ -173,7 +173,7 @@ func New(opts Options) (*Pool, error) {
 }
 
 // Rules are what workers may reach with Landlock: the exported directory
-// (first, see confine), to
+// (first, see confine), if there is one, to
 // do all that WebDAV does (not to execute, nor to make links or special files); to
 // read, the system's files: /etc (CA certificates, DNS, time zones), /proc (each
 // worker checks its threads), /sys/fs/cgroup (where the Go runtime reads its
@@ -182,6 +182,9 @@ func New(opts Options) (*Pool, error) {
 // execute, what the worker execs as it starts: weed itself, and its dynamic loader if
 // it is built with cgo; and /dev/null.
 func Rules(cfg *config.Config) []landlock.Rule {
+	if cfg.Directory == "" {
+		return SystemRules(cfg)
+	}
 	return append([]landlock.Rule{{Path: cfg.Directory, Access: landlock.Write}}, SystemRules(cfg)...)
 }
 
@@ -356,6 +359,31 @@ func (p *Pool) ServeHTTP(w http.ResponseWriter, r *http.Request, u *fsuser.User)
 		return
 	}
 	defer p.release(wk)
+	if c := &p.opts.Config; c.Yolo {
+		// The worker ends a request that takes too long, which this process does not
+		// notice while it waits for the client, to read or to send more
+		ctx, cancel := context.WithTimeout(r.Context(), c.YoloMaxTime+time.Second)
+		defer cancel()
+		rc, ended := http.NewResponseController(w), make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			defer close(ended)
+			rc.SetReadDeadline(time.Now())
+			rc.SetWriteDeadline(time.Now())
+		})
+		defer func() {
+			if !stop() {
+				<-ended
+			}
+			// A request that is dropped: the server, which then closes the connection,
+			// would first wait for the rest of a small upload. Closing it waits for the
+			// transport, which may be reading it still.
+			if v := recover(); v != nil {
+				rc.SetReadDeadline(time.Now())
+				r.Body.Close()
+				panic(v)
+			}
+		}()
+	}
 	wk.proxy.ServeHTTP(w, r)
 }
 
@@ -738,11 +766,25 @@ func (p *Pool) spawn(wk *worker) (err error) {
 		Transport:  wk.transport,
 		BufferPool: buffers,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errDropped) {
+				panic(http.ErrAbortHandler) // see ServeHTTP
+			}
 			if r.Context().Err() == nil {
 				slog.WarnContext(r.Context(), "cannot forward the request to its worker", "worker", wk, "error", err)
 			}
 			http.Error(w, "The worker process of this account failed", http.StatusBadGateway)
 		},
+	}
+	if p.opts.Config.Yolo {
+		// Virtual files may come slowly, or stop, as their names ask: what little comes
+		// is sent on at once. Uploads may be dropped.
+		wk.proxy.FlushInterval = -1
+		wk.proxy.ModifyResponse = func(resp *http.Response) error {
+			if resp.Header.Get(headerDrop) != "" {
+				return errDropped
+			}
+			return nil
+		}
 	}
 	return nil
 }
