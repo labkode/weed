@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>weed administration guide – Virtual files</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="weed.css" />
+</head>
+<body>
+<div class="header">
+	<a href="index.html"><span>weed administration guide</span></a>
+	<a class="version" href="changelog.html">for the development version</a>
+</div>
+<div class="sidebar">
+	<div class="nav">
+		<h3>Guide</h3>
+		<ul>
+			<li><a href="index.html">Introduction</a></li>
+			<li><a href="installation.html">Installation</a></li>
+			<li><a href="getting-started.html">Getting started</a></li>
+			<li><a href="configuration.html">Configuration</a></li>
+			<li><a href="authentication.html">Authentication</a>
+				<ul>
+					<li><a href="authentication.html#x509">X.509</a></li>
+					<li><a href="authentication.html#tokens">Tokens</a></li>
+					<li><a href="authentication.html#oidc">OIDC login</a></li>
+					<li><a href="authentication.html#macaroons">Macaroons</a></li>
+					<li><a href="authentication.html#basic">Passwords</a></li>
+					<li><a href="authentication.html#anonymous">Anonymous</a></li>
+				</ul>
+			</li>
+			<li><a href="unix-accounts.html">Unix accounts</a></li>
+			<li><a href="limits.html">Limits per account</a></li>
+			<li><a href="tpc.html">Third-party copy</a></li>
+			<li><a href="storage.html">Storage and checksums</a></li>
+			<li><a href="performance.html">Performance</a></li>
+			<li><a href="yolo.html">Virtual files</a></li>
+		</ul>
+	</div>
+	<div class="nav">
+		<h3>Operations</h3>
+		<ul>
+			<li><a href="what-runs.html">What runs</a></li>
+			<li><a href="upgrading.html">Upgrading</a></li>
+			<li><a href="reloading.html">Reloading</a></li>
+			<li><a href="logging.html">Logging</a></li>
+			<li><a href="monitoring.html">Monitoring</a></li>
+			<li><a href="banning.html">Banning users</a></li>
+			<li><a href="troubleshooting.html">Troubleshooting</a></li>
+		</ul>
+	</div>
+	<div class="nav">
+		<h3>Reference</h3>
+		<ul>
+			<li><a href="commands.html">Commands</a>
+				<ul>
+					<li><a href="commands.html#weed">weed</a></li>
+					<li><a href="commands.html#check">check</a></li>
+					<li><a href="commands.html#limits">limits</a></li>
+					<li><a href="commands.html#config">config</a></li>
+					<li><a href="commands.html#version">version</a></li>
+					<li><a href="commands.html#ban">utils ban</a></li>
+					<li><a href="commands.html#unban">utils unban</a></li>
+					<li><a href="commands.html#bans">utils bans</a></li>
+					<li><a href="commands.html#password">utils password</a></li>
+					<li><a href="commands.html#token">utils token</a></li>
+					<li><a href="commands.html#cert">utils cert</a></li>
+				</ul>
+			</li>
+			<li><a href="options.html">Configuration options</a></li>
+			<li><a href="metrics.html">Metrics</a></li>
+			<li><a href="http.html">HTTP endpoints</a></li>
+			<li><a href="files.html">Files</a></li>
+			<li><a href="changelog.html">Changelog</a></li>
+		</ul>
+	</div>
+</div>
+<!-- end sidebar -->
+
+<!-- begin content -->
+<div class="content">
+<header id="title-block-header">
+<h1 class="title">Virtual files</h1>
+</header>
+<p>In yolo mode, for tests, weed serves files that are on no storage. Their names say what they are, and how they misbehave:</p>
+<pre><code>$ curl -u alice -O https://weed.example.org/webdav/100gb-latency20s</code></pre>
+<p>downloads 100 GB, whose first byte comes 20 seconds late. Uploads work too, and are thrown away (see <a href="#uploads">Uploads</a>). They test what reads from a storage, or writes to it, when it is large, slow or broken: a client, FTS, Rucio, a dashboard or an alarm.</p>
+<pre><code>[yolo]
+enabled = true</code></pre>
+<p>weed serves either virtual files or a directory, never both: with <code>yolo.enabled</code>, it does not start if <code>server.dir</code> or <code>server.require_mount</code> is set. Authentication, accounts and third-party copies are the same in both modes. To have both, run two weeds, each with its own <code>server.port</code>, <code>admin.socket</code> and <code>admin.bans</code>.</p>
+<h2 id="names">Names</h2>
+<p>A name is words, with dashes between them, in any order and case (see <a href="#combining">Combining words</a>). GET /webdav/ lists them too.</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100gb</td>
+<td>The size, which every name has: in b, kb, mb, gb, tb, or kib, mib, gib, tib.</td>
+</tr>
+<tr>
+<td>latency20s</td>
+<td>Every answer comes 20 seconds late: in ms, s, m, h, d.</td>
+</tr>
+<tr>
+<td>rate50mb</td>
+<td>The data comes at 50 MB a second, at most.</td>
+</tr>
+<tr>
+<td>stall10gb</td>
+<td>After 10 GB, no more data comes, until weed drops the connection, after <code>yolo.max_silence</code>.</td>
+</tr>
+<tr>
+<td>cut10gb</td>
+<td>After 10 GB, weed drops the connection.</td>
+</tr>
+<tr>
+<td>fail503</td>
+<td>Every request fails with this status, from 400 to 599. fail503p30: 30% of them do, at random.</td>
+</tr>
+<tr>
+<td>retry30s</td>
+<td>Every request gets 429 Too Many Requests, with Retry-After: 30. retry30sp10: 10% of them do. Next to fail, it adds the Retry-After to its failures.</td>
+</tr>
+<tr>
+<td>corrupt10gb</td>
+<td>The byte at 10 GB is wrong; the checksum announced is the right one.</td>
+</tr>
+<tr>
+<td>badsum</td>
+<td>The checksum announced is wrong; the data is right.</td>
+</tr>
+<tr>
+<td>_0001</td>
+<td>A label, which comes last, and starts with _ or a dot. Files with other labels have other contents.</td>
+</tr>
+</tbody>
+</table>
+<p>So 4gb-fail503p30_0001.root is a file of 4 GB, of which 30% of the requests fail, and 4gb-fail503p30_0002.root is another. The directories before the name do not matter: /webdav/test/ab/cd/4gb is the same file as /webdav/4gb.</p>
+<p>The words apply to every request for the file: GET, HEAD, PROPFIND, and the COPY that pushes it. A client that resumes a download that stalled or was cut gets the rest; one that starts again gets no further than the first time.</p>
+<h2 id="uploads">Uploads</h2>
+<p>weed takes files under /webdav/null/, and throws them away:</p>
+<pre><code>$ curl -u alice -T file https://weed.example.org/webdav/null/ok/any/path/file</code></pre>
+<p>It reads them whole, and remembers their sizes and adler32, which it answers to HEAD and PROPFIND: clients, FTS and Rucio, which check both after a copy, find them right. It does not have the data, so GET gets 405. Uploads can be replaced, renamed and deleted, and directories made, as real ones, with the same rights: a token with storage.modify:/null covers all of them. They are not listed.</p>
+<p>The first directory, ok, says that uploads succeed. Others say how they misbehave. Make each an RSE, such as /webdav/null/fail507p10.</p>
+<table>
+<thead>
+<tr>
+<th>Directory</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ok</td>
+<td>Uploads succeed.</td>
+</tr>
+<tr>
+<td>latency20s</td>
+<td>Every answer comes 20 seconds late.</td>
+</tr>
+<tr>
+<td>rate50mb</td>
+<td>weed takes 50 MB of data a second, at most.</td>
+</tr>
+<tr>
+<td>stall1gb</td>
+<td>After 1 GB, weed takes no more data, until it drops the connection, after <code>yolo.max_silence</code>.</td>
+</tr>
+<tr>
+<td>cut1gb</td>
+<td>After 1 GB, weed drops the connection.</td>
+</tr>
+<tr>
+<td>fail507</td>
+<td>Every upload fails with this status, here that of a full disk. fail507p10: 10% of them do, at random.</td>
+</tr>
+<tr>
+<td>retry30s</td>
+<td>Every upload gets 429 Too Many Requests, with Retry-After: 30. retry30sp10: 10% of them do. Next to fail, it adds the Retry-After to its failures.</td>
+</tr>
+<tr>
+<td>badsum</td>
+<td>A byte of every upload arrives wrong, and so its checksum is. weed refuses it if the client says what it should be (Repr-Digest).</td>
+</tr>
+</tbody>
+</table>
+<p>They <a href="#combining">combine</a>, as rate50mb-fail507p10, and a label, as ok_cms, makes another. Only latency applies to other requests than uploads (PUT, and COPY from another server). Any other name gets 400, so that a typo does not pass for a directory where uploads succeed.</p>
+<p>weed remembers uploads in the memory of the worker of their account: other accounts do not see them. It forgets them once it restarts, or the account has made no request for <code>unix_users.idle_timeout</code> (10 minutes), and the oldest beyond about 150,000. They then get 404.</p>
+<h2 id="combining">Combining words</h2>
+<p>All the words of a name apply, of files and of directories of uploads alike. Their order does not matter, nor do the dashes: cut10mb-latency2s, latency2s-cut10mb and cut10mblatency2s are the same. Whatever their order, weed:</p>
+<ol type="1">
+<li>waits, for latency;</li>
+<li>then fails the request, for fail and retry, and that is all, if it is one of those that fail;</li>
+<li>otherwise sends or takes the data, as fast as rate allows, wrong where corrupt and badsum say so;</li>
+<li>and drops the connection once the data gets to cut, or later to stall.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100mb-latency2s-cut10mb</td>
+<td>Nothing for 2 seconds, then 10 MB of the 100, and weed drops the connection.</td>
+</tr>
+<tr>
+<td>4gb-rate50mb-fail503p30-retry60s</td>
+<td>30% of the requests get 503, with Retry-After: 60. The others take 80 seconds.</td>
+</tr>
+<tr>
+<td>100mb-rate50mb-latency1s-corrupt5mb</td>
+<td>100 MB in 3 seconds, one byte of which is wrong.</td>
+</tr>
+<tr>
+<td>null/cut50mb-latency2s-rate25mb/</td>
+<td>Nothing for 2 seconds, then weed takes 50 MB, for 2 seconds more, and drops the connection. Smaller uploads succeed.</td>
+</tr>
+<tr>
+<td>null/latency5s-fail507/</td>
+<td>A full disk, which takes 5 seconds to say so.</td>
+</tr>
+<tr>
+<td>null/rate50mb-badsum_cms/</td>
+<td>Uploads that are slow, and arrive wrong.</td>
+</tr>
+</tbody>
+</table>
+<p>Some names make no sense, and get 400, with the reason:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cut10latency2s</td>
+<td>Numbers need a unit: cut10mb-latency2s.</td>
+</tr>
+<tr>
+<td>stall10mb-cut20mb</td>
+<td>The data ends once: stall or cut, not both.</td>
+</tr>
+<tr>
+<td>rate50mb-rate10mb</td>
+<td>Each word comes once at most.</td>
+</tr>
+<tr>
+<td>ok-latency2s</td>
+<td>ok says that nothing misbehaves: only a label goes with it.</td>
+</tr>
+<tr>
+<td>fail503p30-retry60sp10</td>
+<td>Next to fail, retry has no percentage of its own: fail503p30-retry60s.</td>
+</tr>
+<tr>
+<td>cut10mbp30</td>
+<td>Only fail and retry have a percentage: the other words apply to every request.</td>
+</tr>
+<tr>
+<td>latency20mstall10mb</td>
+<td>Without a dash, it reads latency20ms, then tall10mb.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="limits">Limits</h2>
+<p>A name that asks for more than these gets 400 Bad Request at once, whatever the request, with the reason, which weed also logs. weed never serves less than what a name asks for: a test of 5 TB would pass, having moved 1 TB. Nor does it answer 404, which would pass for a lost file. A name that weed does not understand gets 400 too.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>yolo.max_size</code></td>
+<td>1TB</td>
+<td>The largest file. A larger upload gets 413.</td>
+</tr>
+<tr>
+<td><code>yolo.max_silence</code></td>
+<td>10m</td>
+<td>The longest latency and retry. A file that stalls is dropped after it.</td>
+</tr>
+<tr>
+<td><code>yolo.max_time</code></td>
+<td>24h</td>
+<td>The longest request. 100gb-rate1kb, of 3 years, gets 400; a client that is slow itself is dropped after it. An upload that would take longer gets 413.</td>
+</tr>
+<tr>
+<td><code>yolo.max_requests</code></td>
+<td>100</td>
+<td>Requests in progress for each account. More get 503, with Retry-After.</td>
+</tr>
+</tbody>
+</table>
+<p>Every user of weed can read every virtual file that their credentials cover, and so make weed send, and take, as much as the network does.</p>
+<p>Third-party copies push virtual files only to the servers of <code>yolo.tpc_hosts</code>, and pull files only from them, none by default, or a user could have weed flood any server, or download from it without end. Other servers can always copy from weed, and to it, themselves.</p>
+<pre><code>[yolo]
+enabled = true
+tpc_hosts = [&quot;eos.example.org&quot;, &quot;*.example.net&quot;]</code></pre>
+<h2 id="content">Content and checksums</h2>
+<p>The content looks random, so that nothing compresses it, and depends only on the label: 1gb is the start of 2gb, and 1gb-latency20s is the same as 1gb. It will not change in later versions.</p>
+<p>weed announces its adler32, as that of any file (see <a href="storage.html">Storage and checksums</a>), computed from the name, in milliseconds. It has no other checksum. gfal-sum gives it, to register the file in Rucio:</p>
+<pre><code>$ gfal-sum davs://weed.example.org/webdav/100gb_0001 ADLER32</code></pre>
+<p>Virtual files are only read: uploads, outside /webdav/null/, deletions, renames and new directories get 405, and copies that are not to another server 403. They are not listed.</p>
+<h2 id="uses">Uses</h2>
+<dl>
+<dt>Is it the disk or the network?</dt>
+<dd>
+Download a real file, then a virtual one from a weed in yolo mode on the same machine, on another port, with the same client. Only the disk tells them apart.
+</dd>
+<dt>What does Rucio do with...</dt>
+<dd>
+Make weed an RSE with the prefix /webdav, and register files whose names say how they fail: 1gb-fail404 is lost, 1gb-badsum corrupt, 1gb-stall500mb on a storage that hangs. Both of Rucio's algorithms for paths, hash and identity, keep the name of the file. Rucio cannot delete them: make the RSE unavailable for deletion.
+</dd>
+<dt>Can a site send that much?</dt>
+<dd>
+Copy its files to /webdav/null/ok/. No disk at the other end slows them.
+</dd>
+<dt>What if the destination is full?</dt>
+<dd>
+Copy files to /webdav/null/fail507p10/, or see what a rule does on an RSE that is.
+</dd>
+<dt>Can we move 20 TB a day?</dt>
+<dd>
+Register 5000 files, 4gb_0001 to 4gb_5000, and copy them to where the real ones will go. Not to tape, which they would fill. Or to /webdav/null/ok/ of another weed in yolo mode, for the network alone.
+</dd>
+<dt>Does the alarm ring?</dt>
+<dd>
+Copy files named fail503p30, or to /webdav/null/fail507p30/, and see whether the dashboards say 30%.
+</dd>
+<dt>Does the client notice?</dt>
+<dd>
+corrupt, badsum, cut, stall and retry: a client should find the first two, resume after the third, give up on the fourth, and wait for the fifth.
+</dd>
+</dl>
+<p><code>weed_yolo_requests_total</code> counts the requests for virtual files, and uploads, by how they ended (see <a href="metrics.html">Metrics</a>). The other metrics count them, and their data, as those of any file.</p>
+</div>
+<!-- end content -->
+</body>
+</html>

@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.1</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -55,6 +55,7 @@
 			<li><a href="tpc.html">Third-party copy</a></li>
 			<li><a href="storage.html">Storage and checksums</a></li>
 			<li><a href="performance.html">Performance</a></li>
+			<li><a href="yolo.html">Virtual files</a></li>
 		</ul>
 	</div>
 	<div class="nav">
@@ -130,7 +131,7 @@ cms001      1702     815 weed worker cms001</code></pre>
 <li>For a grid storage node: a host certificate, the IGTF CA certificates in /etc/grid-security/certificates kept current by fetch-crl, a grid-mapfile, and the token issuers of your communities.</li>
 </ul>
 <h2 id="what-weed-is-not">What weed is not</h2>
-<p>weed serves a directory: it has no namespace database, no tape, no quotas and no replication. It relies on the filesystem for all of that, and on the kernel to limit what each account uses: cgroups, and tc for the network (see <a href="limits.html">Limits per account</a>). Some features are not implemented:</p>
+<p>weed serves a directory, or <a href="yolo.html">virtual files</a> for tests: it has no namespace database, no tape, no quotas and no replication. It relies on the filesystem for all of that, and on the kernel to limit what each account uses: cgroups, and tc for the network (see <a href="limits.html">Limits per account</a>). Some features are not implemented:</p>
 <ul>
 <li>X.509 credential delegation for third-party copies (Credential: gridsite). Pass tokens or macaroons in TransferHeaderAuthorization instead.</li>
 <li>Authorization by token groups alone: a token needs storage scopes, even when its groups choose its account.</li>

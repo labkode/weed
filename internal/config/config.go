@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/labkode/weed/internal/limits"
+	"github.com/labkode/weed/internal/yolo"
 )
 
 // Config holds all configuration options
@@ -86,7 +88,39 @@ type Config struct {
 	TPCMaxTransfers   int
 	TPCMarkerInterval time.Duration
 	TPCStallTimeout   time.Duration
+	// Yolo serves virtual files (see internal/yolo), and no others: not Directory
+	Yolo           bool
+	YoloMaxSize    string // see YoloLimits
+	YoloMaxSilence time.Duration
+	YoloMaxTime    time.Duration
+	// YoloMaxRequests bounds the requests for virtual files in progress in each worker
+	YoloMaxRequests int
+	// YoloTPCHosts are the servers that virtual files may be copied to, and uploads from
+	YoloTPCHosts []string
 }
+
+// maxYoloSize bounds yolo.max_size: the checksum of a virtual file is computed for each
+// request that wants it, in a time that grows with its size
+const maxYoloSize = 100e12
+
+// YoloLimits are the limits on the names of virtual files
+func (c *Config) YoloLimits() (yolo.Limits, error) {
+	size, err := yolo.ParseSize(c.YoloMaxSize)
+	switch {
+	case err != nil:
+		return yolo.Limits{}, fmt.Errorf("yolo.max_size: %w", err)
+	case size < 1 || size > maxYoloSize:
+		return yolo.Limits{}, fmt.Errorf("yolo.max_size must be from 1B to %s", yolo.FormatSize(maxYoloSize))
+	case c.YoloMaxSilence <= 0:
+		return yolo.Limits{}, errors.New("yolo.max_silence must be positive")
+	case c.YoloMaxTime <= 0:
+		return yolo.Limits{}, errors.New("yolo.max_time must be positive")
+	}
+	return yolo.Limits{MaxSize: size, MaxSilence: c.YoloMaxSilence, MaxTime: c.YoloMaxTime}, nil
+}
+
+// yoloHost is a host of yolo.tpc_hosts: a name or an IPv4 address, or *. and a domain
+var yoloHost = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 
 // maxSocketPath is the longest path of a Unix socket (Linux: 108 bytes with a NUL)
 const maxSocketPath = 107
@@ -182,6 +216,23 @@ func (c *Config) Validate() error {
 		}
 		if c.TPCStallTimeout < 0 {
 			return errors.New("tpc.stall_timeout cannot be negative")
+		}
+	}
+	if c.Yolo {
+		// Directory is "." unless it is set
+		if c.RequireMount || c.Directory != "" && c.Directory != Default().Directory {
+			return errors.New("weed serves either virtual files or a directory: with yolo.enabled, remove server.dir and server.require_mount")
+		}
+		if _, err := c.YoloLimits(); err != nil {
+			return err
+		}
+		if c.YoloMaxRequests < 1 {
+			return errors.New("yolo.max_requests must be at least 1")
+		}
+		for _, host := range c.YoloTPCHosts {
+			if !yoloHost.MatchString(host) {
+				return fmt.Errorf("yolo.tpc_hosts: %q is neither the name of a server, without its port, nor *. and a domain", host)
+			}
 		}
 	}
 	return nil

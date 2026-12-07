@@ -6,6 +6,22 @@ MAJOR.MINOR.PATCH, as in Semantic Versioning: a version with a new MAJOR number 
 begins with Incompatible changes, what to change before upgrading to it. The guide's
 Upgrading page says what counts as incompatible.
 
+## Unreleased
+
+### New
+
+- Yolo mode, for tests ([yolo], disabled by default): weed serves virtual files, which
+  are on no storage, and whose names say what they are and how they misbehave.
+  /webdav/100gb-latency20s is a file of 100 GB, whose answers come 20 seconds late;
+  others are slow, stall, drop the connection, fail, or are corrupt. They have the right
+  adler32, and gfal2, davix and XRootD copy them as any file. Uploads to
+  /webdav/null/ok/ are thrown away, but for their sizes and checksums, which clients
+  check; those to /webdav/null/fail507p10/, and others, misbehave. The words of names
+  combine, as /webdav/null/cut10mb-latency2s/. Names that ask for more than the limits
+  (yolo.max_size, 1 TB by default, max_silence, max_time) get 400. weed serves either
+  virtual files or a directory: in yolo mode, server.dir must not be set. See the
+  guide's Virtual files page.
+
 ## v0.2.1 (2026-11-10)
 
 ### Fixed

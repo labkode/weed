@@ -45,6 +45,11 @@ func Default() *Config {
 		BansFile:              "/var/lib/weed/bans.json",
 		WorkerCgroupLimits:    []string{},
 		OIDCScopes:            []string{"openid", "storage.read:/"},
+		YoloMaxSize:           "1TB",
+		YoloMaxSilence:        10 * time.Minute,
+		YoloMaxTime:           24 * time.Hour,
+		YoloMaxRequests:       100,
+		YoloTPCHosts:          []string{},
 	}
 }
 
@@ -77,7 +82,7 @@ func (c *Config) sections() []section {
 		{"server", "Server", []option{
 			{"address", `address to listen on ("" for all interfaces)`, &c.Address},
 			{"port", "TCP port", &c.Port},
-			{"dir", "directory exported under /webdav/", &c.Directory},
+			{"dir", "directory exported under /webdav/; not with yolo.enabled", &c.Directory},
 			{"require_mount", "serve dir only from a file system other than that of /, the storage mounted at dir or above it: weed does not start while it is not mounted, and never serves the directory beneath it", &c.RequireMount},
 			{"anonymous", "serve requests without credentials as the Unix account nobody; only on a loopback address (the default without a configuration file)", &c.Anonymous},
 			{"log_file", `log to this file ("" for standard error, which systemd sends to the journal: it drops the lines beyond its rate limit, a file keeps them all); weed reopens it on SIGHUP, for logrotate`, &c.LogFile},
@@ -131,6 +136,14 @@ func (c *Config) sections() []section {
 			{"max_transfers", "maximum number of concurrent copies", &c.TPCMaxTransfers},
 			{"marker_interval", "interval between performance markers", &c.TPCMarkerInterval},
 			{"stall_timeout", `abort a copy that transfers no data for this long ("0s" disables)`, &c.TPCStallTimeout},
+		}},
+		{"yolo", "Yolo mode, for tests: weed serves virtual files, which are on no storage, and whose names say what they are and how they misbehave, such as /webdav/100gb-latency20s (GET /webdav/ says how), and takes uploads, to /webdav/null/ok/, which it throws away (GET /webdav/null/). It then serves no real ones: server.dir must not be set. A name that asks for more than these limits gets 400", []option{
+			{"enabled", "serve virtual files, and only them, to every user: a user can then make weed send, and take, as much data as it can", &c.Yolo},
+			{"max_size", "the largest file, and upload, at most 100TB", &c.YoloMaxSize},
+			{"max_silence", "the longest time without data that a name may ask for (latency, retry), and after which the connection of a file that stalls is dropped", &c.YoloMaxSilence},
+			{"max_time", "the longest time that a request may take: of a name that asks for a slower file (rate), and after which the connection of a slow client is dropped", &c.YoloMaxTime},
+			{"max_requests", "at most this many requests in progress in each worker process; beyond, those of its account get 503", &c.YoloMaxRequests},
+			{"tpc_hosts", `the servers that third-party copies may copy virtual files to (push), and files from, which weed throws away (pull), e.g. ["eos.example.org", "*.example.net"]; none if empty. Servers may always copy from and to weed themselves`, &c.YoloTPCHosts},
 		}},
 		{"unix_users", "Unix accounts: every request accesses files as the Unix account its credentials map to (anonymous ones: nobody), from a worker process running as that account; an identity without an account gets 403. weed runs on Linux, as root, or as an account of its own with CAP_SETUID, CAP_SETGID and CAP_KILL", []option{
 			{"idle_timeout", "stop the worker process of an account once it has served no request for this long", &c.WorkerIdleTimeout},

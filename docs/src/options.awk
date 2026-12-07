@@ -13,6 +13,7 @@ BEGIN {
 	guide["macaroons"] = "[Authentication](authentication.html#macaroons)"
 	guide["tokens"] = "[Authentication](authentication.html#tokens)"
 	guide["tpc"] = "[Third-party copy](tpc.html)"
+	guide["yolo"] = "[Virtual files](yolo.html)"
 	guide["unix_users"] = "[Unix accounts](unix-accounts.html)"
 	guide["admin"] = "[Banning users](banning.html)"
 	sections = 0

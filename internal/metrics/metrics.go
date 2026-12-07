@@ -185,6 +185,8 @@ var (
 		"Authenticated WebDAV requests being served, by kind: download (GET), upload (PUT), tpc_pull and tpc_push (third-party copies, for as long as their COPY lasts), other (PROPFIND, MKCOL, DELETE, MOVE, local COPY, ...).", "kind")
 	TPCRejected = NewCounter("weed_tpc_rejected_total",
 		"Third-party copies refused because tpc.max_transfers were already running.")
+	YoloRequests = NewCounter("weed_yolo_requests_total",
+		"Requests for virtual files, and uploads that are thrown away (yolo.enabled), by result: served; failed, as the name asks; dropped before the end of the data, as the name asks or after yolo.max_time; refused (a name or a request that weed does not serve); busy (yolo.max_requests in progress).", "result")
 	Reloads = NewCounter("weed_reloads_total",
 		"Credential reloads by result (success, or partial when some file could not be read).", "result")
 	Workers = NewGauge("weed_workers",
@@ -202,6 +204,7 @@ var (
 var remoteMetrics = map[*Vec]bool{
 	UploadBytes: true, ChecksumMismatches: true, StorageFull: true,
 	TPCTransfers: true, TPCBytes: true, TPCActive: true,
+	YoloRequests: true,
 }
 
 // maxRemoteSeries bounds the label sets workers can add to a metric

@@ -40,6 +40,7 @@ The sections are:
 | [\[macaroons\]](options.html#macaroons) | macaroons, which weed mints |
 | [\[tokens\]](options.html#tokens) | WLCG and SciTokens bearer tokens: the issuers |
 | [\[tpc\]](options.html#tpc) | third-party copy |
+| [\[yolo\]](options.html#yolo) | virtual files instead of a directory, for tests |
 | [\[unix_users\]](options.html#unix_users) | worker processes: idle time, how many, cgroups, the limits of some users and groups |
 | [\[admin\]](options.html#admin) | the control plane's socket, and the banned users' file |
 

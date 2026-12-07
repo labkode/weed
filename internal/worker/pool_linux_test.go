@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/labkode/weed/internal/config"
 	"github.com/labkode/weed/internal/fsuser"
+	"github.com/labkode/weed/internal/landlock"
 	"golang.org/x/sys/unix"
 )
 
@@ -112,3 +115,19 @@ func (noLauncher) start(*fsuser.User, bool, *os.File, *os.File, []string) (*proc
 }
 func (noLauncher) setLimits(*fsuser.User, []string) error { return nil }
 func (noLauncher) close()                                 {}
+
+// Workers that serve virtual files have no directory to write
+func TestRulesWithoutDirectory(t *testing.T) {
+	writes := func(dir string) (paths []string) {
+		for _, r := range Rules(&config.Config{Directory: dir}) {
+			if r.Access == landlock.Write {
+				paths = append(paths, r.Path)
+			}
+		}
+		return paths
+	}
+	with, without := writes("/data"), writes("")
+	if len(with) != len(without)+1 || with[0] != "/data" || slices.Contains(without, "") {
+		t.Errorf("rules to write: %q with a directory, %q without", with, without)
+	}
+}

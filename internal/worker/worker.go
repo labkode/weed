@@ -72,7 +72,22 @@ const (
 	headerRequestID  = "X-Weed-Request-Id"
 	headerRemoteAddr = "X-Weed-Remote-Addr"
 	headerTLS        = "X-Weed-Tls"
+	// headerDrop is in the worker's answer, see Drop
+	headerDrop = "X-Weed-Drop"
 )
+
+// errDropped is why a request is not answered, see Drop
+var errDropped = errors.New("the worker drops the request")
+
+// Drop answers a request, in a worker, for the front process to drop the connection of
+// its client, rather than answer it. That the worker dropped its own would not do: the
+// front process would find out once the client has sent more of its upload, if it ever
+// does (net/http's Transport waits for that).
+func Drop(w http.ResponseWriter) {
+	http.NewResponseController(w).SetReadDeadline(time.Now()) // nor wait for the rest here
+	w.Header().Set(headerDrop, "1")
+	w.WriteHeader(http.StatusInternalServerError)
+}
 
 // identity is what a worker learns about who sent a request
 type identity struct {

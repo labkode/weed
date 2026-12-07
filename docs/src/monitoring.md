@@ -25,7 +25,7 @@ It needs no other software, and loads nothing from elsewhere. weed counts the by
 
 ## /healthz
 
-/healthz answers "ok" (200) when the exported directory responds, and 503 when it does not, or not within 5 seconds: a hung network filesystem otherwise shows only as hanging requests. It answers 503 too while the storage of the exported directory is not mounted (see [Installation](installation.html#mounted)). It is also on the main port, for load balancers. While the directory does not answer, weed looks at it again only once the look in progress has returned, however often /healthz is called: each look waits in the kernel with a thread of weed's, until the storage answers.
+/healthz answers "ok" (200) when the exported directory responds, and 503 when it does not, or not within 5 seconds: a hung network filesystem otherwise shows only as hanging requests. It answers 503 too while the storage of the exported directory is not mounted (see [Installation](installation.html#mounted)). It is also on the main port, for load balancers. While the directory does not answer, weed looks at it again only once the look in progress has returned, however often /healthz is called: each look waits in the kernel with a thread of weed's, until the storage answers. In [yolo mode](yolo.html), which has no storage, it always answers "ok".
 
     $ curl -s https://weed.example.org/healthz
     ok

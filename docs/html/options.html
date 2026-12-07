@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.1</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -55,6 +55,7 @@
 			<li><a href="tpc.html">Third-party copy</a></li>
 			<li><a href="storage.html">Storage and checksums</a></li>
 			<li><a href="performance.html">Performance</a></li>
+			<li><a href="yolo.html">Virtual files</a></li>
 		</ul>
 	</div>
 	<div class="nav">
@@ -104,7 +105,7 @@
 </header>
 <p>Every option of the configuration file, with its default. <em>weed config</em> prints the same, as a configuration file, and this page is made from it. Without a configuration file, weed uses these defaults except <code>server.address = "127.0.0.1"</code> and <code>server.anonymous = true</code> (see <a href="configuration.html#quickstart">Configuration</a>).</p>
 <p>Paths are used as written: relative ones are relative to the directory weed starts in. Durations are strings such as <code>"90s"</code>, <code>"10m"</code> or <code>"24h"</code>.</p>
-<p>Sections: <a href="#server">[server]</a>, <a href="#tls">[tls]</a>, <a href="#x509">[x509]</a>, <a href="#basic">[basic]</a>, <a href="#oidc">[oidc]</a>, <a href="#macaroons">[macaroons]</a>, <a href="#tokens">[tokens]</a>, <a href="#tpc">[tpc]</a>, <a href="#unix_users">[unix_users]</a>, <a href="#admin">[admin]</a>.</p>
+<p>Sections: <a href="#server">[server]</a>, <a href="#tls">[tls]</a>, <a href="#x509">[x509]</a>, <a href="#basic">[basic]</a>, <a href="#oidc">[oidc]</a>, <a href="#macaroons">[macaroons]</a>, <a href="#tokens">[tokens]</a>, <a href="#tpc">[tpc]</a>, <a href="#yolo">[yolo]</a>, <a href="#unix_users">[unix_users]</a>, <a href="#admin">[admin]</a>.</p>
 <h2 id="server">[server]</h2>
 <p>Server. See <a href="configuration.html">Configuration</a>.</p>
 <table>
@@ -129,7 +130,7 @@
 <tr>
 <td><span id="server.dir"><code>dir</code></span></td>
 <td><code>"."</code></td>
-<td>Directory exported under /webdav/.</td>
+<td>Directory exported under /webdav/; not with yolo.enabled.</td>
 </tr>
 <tr>
 <td><span id="server.require_mount"><code>require_mount</code></span></td>
@@ -416,6 +417,49 @@
 <td><span id="tpc.stall_timeout"><code>stall_timeout</code></span></td>
 <td><code>"2m"</code></td>
 <td>Abort a copy that transfers no data for this long ("0s" disables).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="yolo">[yolo]</h2>
+<p>Yolo mode, for tests: weed serves virtual files, which are on no storage, and whose names say what they are and how they misbehave, such as /webdav/100gb-latency20s (GET /webdav/ says how), and takes uploads, to /webdav/null/ok/, which it throws away (GET /webdav/null/). It then serves no real ones: server.dir must not be set. A name that asks for more than these limits gets 400. See <a href="yolo.html">Virtual files</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span id="yolo.enabled"><code>enabled</code></span></td>
+<td><code>false</code></td>
+<td>Serve virtual files, and only them, to every user: a user can then make weed send, and take, as much data as it can.</td>
+</tr>
+<tr>
+<td><span id="yolo.max_size"><code>max_size</code></span></td>
+<td><code>"1TB"</code></td>
+<td>The largest file, and upload, at most 100TB.</td>
+</tr>
+<tr>
+<td><span id="yolo.max_silence"><code>max_silence</code></span></td>
+<td><code>"10m"</code></td>
+<td>The longest time without data that a name may ask for (latency, retry), and after which the connection of a file that stalls is dropped.</td>
+</tr>
+<tr>
+<td><span id="yolo.max_time"><code>max_time</code></span></td>
+<td><code>"24h"</code></td>
+<td>The longest time that a request may take: of a name that asks for a slower file (rate), and after which the connection of a slow client is dropped.</td>
+</tr>
+<tr>
+<td><span id="yolo.max_requests"><code>max_requests</code></span></td>
+<td><code>100</code></td>
+<td>At most this many requests in progress in each worker process; beyond, those of its account get 503.</td>
+</tr>
+<tr>
+<td><span id="yolo.tpc_hosts"><code>tpc_hosts</code></span></td>
+<td><code>[]</code></td>
+<td>The servers that third-party copies may copy virtual files to (push), and files from, which weed throws away (pull), e.g. ["eos.example.org", "*.example.net"]; none if empty. Servers may always copy from and to weed themselves.</td>
 </tr>
 </tbody>
 </table>

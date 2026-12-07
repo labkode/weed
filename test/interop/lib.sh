@@ -77,12 +77,13 @@ make_voms_proxy() {
 
 # start_weed name port [lines appended to its configuration, after [tpc]]: weed serving
 # /srv/<name> with host.pem, the gridmap file and, unless ISSUERS is set to "", tokens
-# from the issuers of issuers.json; METRICS, ISSUERS, LOG_FORMAT
+# from the issuers of issuers.json; METRICS, ISSUERS, LOG_FORMAT; with DIR set to "",
+# not serving a directory
 start_weed() {
 	(umask 077 && cat >weed-$1.toml) <<TOML
 [server]
 port = $2
-dir = "/srv/$1"
+$([ -n "${DIR-x}" ] && printf 'dir = "/srv/%s"' $1)
 log_file = "$W/weed-$1.log"
 log_format = "${LOG_FORMAT:-text}"
 metrics_address = "${METRICS:-}"
