@@ -31,6 +31,24 @@ weed serves these metrics at /metrics on `server.metrics_address`, in the Promet
 |----|----|----|----|
 | [`weed_yolo_requests_total`]{#weed_yolo_requests_total} | counter | result | Requests for [virtual files](yolo.html), and uploads that are thrown away, by result: served; failed, as the name asks; dropped before the end of the data, as the name asks or after `yolo.max_time`; refused, a name or a request that weed does not serve; busy, with `yolo.max_requests` in progress. |
 
+## By account {#by-account}
+
+By default, the metrics count the requests of all accounts together. To tell them apart:
+
+    [server]
+    metrics_by_account = true
+
+The metrics above, but for weed_tpc_rejected_total, then have a label more, account:
+
+    weed_tpc_bytes_total{mode="pull",account="alice"} 692252
+
+It is the account that the request logged in as; "none" if it did not, as with no credentials or those of a user who has no account; and "other" after the first 100 accounts to log in since weed started, so that the series stay few. For example, the data that third-party copies move for each account, and the requests of one:
+
+    sum by (account) (rate(weed_tpc_bytes_total[5m]))
+    sum by (method, code) (rate(weed_http_requests_total{account="alice"}[5m]))
+
+Whoever reads the metrics then sees the names of the accounts, as they do at /status. weed reads the option when it starts.
+
 ## Workers
 
 | Metric | Type | Labels | Meaning |

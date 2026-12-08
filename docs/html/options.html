@@ -163,6 +163,11 @@
 <td>Serve Prometheus metrics (/metrics), what runs (/status), a dashboard of both (/) and /healthz, without authentication, on this address, e.g. "localhost:9180" ("" disables).</td>
 </tr>
 <tr>
+<td><span id="server.metrics_by_account"><code>metrics_by_account</code></span></td>
+<td><code>false</code></td>
+<td>Tell the requests and transfers of each account apart in the metrics, in a label more, account.</td>
+</tr>
+<tr>
 <td><span id="server.reload_interval"><code>reload_interval</code></span></td>
 <td><code>"1h"</code></td>
 <td>Re-read credential files (htpasswd, app tokens, grid-mapfile, CAs, CRLs, token issuers, TLS certificate) this often ("0s": only on SIGHUP).</td>

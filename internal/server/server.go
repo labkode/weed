@@ -84,6 +84,9 @@ func New(cfg *config.Config) *Server {
 
 // Initialize sets up authentication and other server components
 func (s *Server) Initialize() error {
+	if s.Config.MetricsByAccount {
+		metrics.ByAccount(true)
+	}
 	if s.Config.RequireMount {
 		if err := checkMounted(s.Config.Directory); err != nil {
 			return err

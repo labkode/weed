@@ -256,7 +256,7 @@ each worker: its account, its pid, since when it runs, and how many requests wee
   - job_name: weed
     static_configs:
       - targets: [&quot;weed.example.org:9180&quot;]</code></pre>
-<p>With <code>metrics_address = "localhost:9180"</code>, scrape it from the host, e.g. through node_exporter's or your agent's local scraping, or listen on an address of the management network instead. <a href="metrics.html">Metrics</a> lists every metric.</p>
+<p>With <code>metrics_address = "localhost:9180"</code>, scrape it from the host, e.g. through node_exporter's or your agent's local scraping, or listen on an address of the management network instead. <a href="metrics.html">Metrics</a> lists every metric, and how to <a href="metrics.html#by-account">tell accounts apart</a>.</p>
 <h2 id="alerts">What to alert on</h2>
 <table>
 <thead>
@@ -316,7 +316,7 @@ each worker: its account, its pid, since when it runs, and how many requests wee
 </tr>
 <tr>
 <td>third-party copies failing</td>
-<td><code>rate(weed_tpc_transfers_total{result="failure"}[1h]) / rate(weed_tpc_transfers_total[1h]) &gt; 0.1</code></td>
+<td><code>sum(rate(weed_tpc_transfers_total{result="failure"}[1h])) / sum(rate(weed_tpc_transfers_total[1h])) &gt; 0.1</code></td>
 </tr>
 <tr>
 <td>server errors (507 aside: a full storage, or an account over its quota)</td>

@@ -246,6 +246,39 @@ func TestUnixUsers(t *testing.T) {
 	}
 }
 
+// What each account's worker reports is counted as the account's
+// (server.metrics_by_account)
+func TestWorkerMetricsByAccount(t *testing.T) {
+	t.Cleanup(func() { metrics.ByAccount(false) })
+	n := newUnixNode(t, func(cfg *config.Config) { cfg.MetricsByAccount = true })
+	n.setup("/alice/", 0755, 6001, 6001)
+	n.setup("/shared/", 0775, 6002, 6100)
+	remote := newNode(t, nil)
+	remote.write("/f", "remote data")
+	remoteAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(basicUser+":"+basicPass))
+
+	n.status("PUT", "/alice/f", strings.Repeat("x", 1000))
+	n.status("PUT", "/shared/f", strings.Repeat("x", 300), n.as("carol")...)
+	code, body := copyTPC(t, n.node, "/shared/pulled", append([]string{"Source", remote.url("/f"), "TransferHeaderAuthorization", remoteAuth}, n.as("bob")...)...)
+	expectSuccess(t, code, body)
+	if code := n.status("GET", "/alice/f", "", n.as("mallory")...); code != 403 { // who has no account
+		t.Errorf("GET as mallory: %d", code)
+	}
+	eventually(t, "the transfers to be counted", func() bool {
+		return metrics.UploadBytes.GetFor("alice") == 1000 && metrics.UploadBytes.GetFor("carol") == 300 &&
+			metrics.TPCTransfers.GetFor("bob", "pull", "success") == 1
+	})
+	if a, b := metrics.UploadBytes.GetFor("bob"), metrics.TPCBytes.GetFor("bob", "pull"); a != 0 || b != 11 {
+		t.Errorf("bob uploaded %d bytes, and copied %d", a, b)
+	}
+	if got := metrics.HTTPRequests.GetFor("", "GET", "403"); got != 1 {
+		t.Errorf("%d requests of no account", got)
+	}
+	if body := scrape(t, n.node); !strings.Contains(body, `weed_tpc_bytes_total{mode="pull",account="bob"} 11`) || strings.Contains(body, "mallory") {
+		t.Errorf("metrics:\n%s", grepLines(body, "account="))
+	}
+}
+
 // Each account's requests are served by a process of its own, which runs as the
 // account and with no privileges
 func TestWorkerProcesses(t *testing.T) {

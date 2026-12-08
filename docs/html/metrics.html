@@ -215,6 +215,16 @@
 </tr>
 </tbody>
 </table>
+<h2 id="by-account">By account</h2>
+<p>By default, the metrics count the requests of all accounts together. To tell them apart:</p>
+<pre><code>[server]
+metrics_by_account = true</code></pre>
+<p>The metrics above, but for weed_tpc_rejected_total, then have a label more, account:</p>
+<pre><code>weed_tpc_bytes_total{mode=&quot;pull&quot;,account=&quot;alice&quot;} 692252</code></pre>
+<p>It is the account that the request logged in as; "none" if it did not, as with no credentials or those of a user who has no account; and "other" after the first 100 accounts to log in since weed started, so that the series stay few. For example, the data that third-party copies move for each account, and the requests of one:</p>
+<pre><code>sum by (account) (rate(weed_tpc_bytes_total[5m]))
+sum by (method, code) (rate(weed_http_requests_total{account=&quot;alice&quot;}[5m]))</code></pre>
+<p>Whoever reads the metrics then sees the names of the accounts, as they do at /status. weed reads the option when it starts.</p>
 <h2 id="workers">Workers</h2>
 <table>
 <thead>

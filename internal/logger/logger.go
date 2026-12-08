@@ -255,6 +255,7 @@ const requestInfoKey contextKey = "requestInfo"
 type requestInfo struct {
 	id       string
 	username string
+	account  string // username, "" if no credentials map to one
 }
 
 // GenerateRequestID creates a short unique identifier for the request
@@ -289,7 +290,7 @@ const Nobody = "nobody"
 // "request" record (Nobody until then)
 func SetUsername(ctx context.Context, username string) {
 	if info, ok := ctx.Value(requestInfoKey).(*requestInfo); ok {
-		info.username = username
+		info.username, info.account = username, username
 	}
 }
 
@@ -339,8 +340,8 @@ func Middleware(next http.Handler) http.Handler {
 			slog.LogAttrs(r.Context(), level, "request", attrs...)
 			if !ok { // count each request once, in the outermost middleware
 				method := metrics.Method(r.Method)
-				metrics.HTTPRequests.Inc(method, strconv.Itoa(lrw.statusCode))
-				metrics.HTTPResponseBytes.Add(lrw.bytes, method)
+				metrics.HTTPRequests.IncFor(info.account, method, strconv.Itoa(lrw.statusCode))
+				metrics.HTTPResponseBytes.AddFor(info.account, lrw.bytes, method)
 			}
 			if v != nil {
 				panic(v)

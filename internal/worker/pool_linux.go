@@ -426,7 +426,7 @@ func (p *Pool) acquire(u *fsuser.User) (*worker, error) {
 			p.mu.Unlock()
 			return nil, fmt.Errorf("no worker for %s: the %d workers allowed (unix_users.max_workers) are all busy", u.Name, p.opts.MaxWorkers)
 		}
-		wk = &worker{user: *u, ready: make(chan struct{}), exited: make(chan struct{})}
+		wk = &worker{user: *u, ready: make(chan struct{}), exited: make(chan struct{}), remote: metrics.Remote{Account: u.Name}}
 		p.workers[u.Name] = wk
 		p.all[wk] = true
 		go p.start(wk)

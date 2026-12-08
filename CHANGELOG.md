@@ -10,6 +10,9 @@ Upgrading page says what counts as incompatible.
 
 ### New
 
+- server.metrics_by_account (false by default) tells the requests and transfers of each
+  account apart in the metrics: they get a label more, account. It names the accounts
+  that logged in, up to 100, so that the series stay few. See the guide's Metrics page.
 - The metric weed_worker_start_last_successful is 0 once a worker fails to start, until
   one does: alert on it, as /healthz does not see it.
 
@@ -21,6 +24,8 @@ Upgrading page says what counts as incompatible.
   new glibc.
 - weed_worker_starts_total has its series from the start, at 0, as an alert would not see
   the first failures otherwise.
+- The Monitoring page's alert on third-party copies that fail fired on the first of them,
+  rather than on one in ten.
 
 ## v0.2.2 (2026-12-07)
 
