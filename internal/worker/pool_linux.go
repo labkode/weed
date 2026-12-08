@@ -35,6 +35,9 @@ const (
 	startTimeout = 10 * time.Second
 	// maxMessage bounds the messages on control sockets
 	maxMessage = 64 << 10
+	// statusClientGone is the status of a request whose client has gone before it was
+	// answered, as nginx logs it: not an error of weed's, nor of its workers'
+	statusClientGone = 499
 )
 
 // killWait bounds how long a killed worker is waited for (a variable for tests). A
@@ -781,9 +784,11 @@ func (p *Pool) spawn(wk *worker) (err error) {
 			if errors.Is(err, errDropped) {
 				panic(http.ErrAbortHandler) // see ServeHTTP
 			}
-			if r.Context().Err() == nil {
-				slog.WarnContext(r.Context(), "cannot forward the request to its worker", "worker", wk, "error", err)
+			if r.Context().Err() != nil {
+				w.WriteHeader(statusClientGone) // to nobody: for the log and the metrics
+				return
 			}
+			slog.WarnContext(r.Context(), "cannot forward the request to its worker", "worker", wk, "error", err)
 			http.Error(w, "The worker process of this account failed", http.StatusBadGateway)
 		},
 	}

@@ -8,7 +8,7 @@ weed serves these metrics at /metrics on `server.metrics_address`, in the Promet
 
 | Metric | Type | Labels | Meaning |
 |----|----|----|----|
-| [`weed_http_requests_total`]{#weed_http_requests_total} | counter | method, code | HTTP requests to the main port, by method and status code. Methods other than those of HTTP and WebDAV are counted as "other". |
+| [`weed_http_requests_total`]{#weed_http_requests_total} | counter | method, code | HTTP requests to the main port, by method and status code: 499 if the client went before the answer. Methods other than those of HTTP and WebDAV are counted as "other". |
 | [`weed_http_response_bytes_total`]{#weed_http_response_bytes_total} | counter | method | Bytes sent in response bodies, by method: the downloads are those of GET. |
 | [`weed_upload_bytes_total`]{#weed_upload_bytes_total} | counter |  | Bytes stored by successful uploads (PUT). |
 | [`weed_requests_in_progress`]{#weed_requests_in_progress} | gauge | kind | Authenticated WebDAV requests being served, by kind: download (GET), upload (PUT), tpc_pull and tpc_push (third-party copies, for as long as their COPY lasts), other (PROPFIND, MKCOL, DELETE, MOVE, local COPY, ...). /status also counts them by user. |
