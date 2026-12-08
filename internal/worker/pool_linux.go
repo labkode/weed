@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/labkode/weed/internal/config"
@@ -93,6 +94,8 @@ type Pool struct {
 	closeOnce sync.Once // of launch, by the first Close that returns
 	build     string    // of this executable, which workers must run (see version.Build)
 
+	startFailed atomic.Bool // the last start of a worker did (see StartFailed)
+
 	mu           sync.Mutex
 	workers      map[string]*worker // by account name: the workers taking new requests
 	all          map[*worker]bool   // every worker until it has exited, retired ones included
@@ -146,6 +149,9 @@ func New(opts Options) (*Pool, error) {
 		opts.MaxWorkers = 256
 	}
 	p := &Pool{opts: opts, workers: make(map[string]*worker), all: make(map[*worker]bool), done: make(chan struct{})}
+	// From 0, or Prometheus would not see the first ones as an increase
+	metrics.WorkerStarts.Add(0, "success")
+	metrics.WorkerStarts.Add(0, "failure")
 	var err error
 	if p.build, err = version.ExecutableBuild(); err != nil {
 		return nil, fmt.Errorf("cannot identify the build of weed's executable, which workers must run: %w", err)
@@ -295,6 +301,10 @@ func Sockets(c *config.Config) seccomp.Sockets {
 	}
 	return seccomp.UnixOnly
 }
+
+// StartFailed says whether the last worker that the pool started failed to start: the
+// next ones may too, and the requests of accounts that have none yet get 503
+func (p *Pool) StartFailed() bool { return p.startFailed.Load() }
 
 // Workers describes the worker processes that have started and not exited, by account
 func (p *Pool) Workers() []Info {
@@ -674,6 +684,7 @@ func (p *Pool) start(wk *worker) {
 		wk.err = fmt.Errorf("cannot start a worker for %s: %w", wk.user.Name, err)
 		slog.Error("cannot start a worker", "account", &wk.user, "error", err)
 		metrics.WorkerStarts.Inc("failure")
+		p.startFailed.Store(true)
 		p.mu.Lock()
 		if p.workers[wk.user.Name] == wk {
 			delete(p.workers, wk.user.Name)
@@ -686,6 +697,7 @@ func (p *Pool) start(wk *worker) {
 	}
 	slog.Info("started a worker", "worker", wk, "account", &wk.user)
 	metrics.WorkerStarts.Inc("success")
+	p.startFailed.Store(false)
 	metrics.Workers.Inc()
 	close(wk.ready)
 	go p.watch(wk)

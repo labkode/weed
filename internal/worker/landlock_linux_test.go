@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -324,6 +325,100 @@ func replaced(t *testing.T, p *Pool, pid int) {
 		}
 	}
 	t.Errorf("worker %d was not replaced", pid)
+}
+
+// An update of glibc replaces the dynamic loader, which workers execute: they go on
+// starting, confined with the new one. It needs root; it mounts a copy over the loader,
+// in a mount namespace of its own, as a file that replaces it.
+func TestLandlockLoader(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("starting workers as other accounts needs root")
+	}
+	if abi := landlock.ABI(); abi < landlock.MinABI {
+		t.Skipf("Landlock ABI %d", abi)
+	}
+	loader := landlock.Interpreter("/proc/self/exe")
+	if loader == "" {
+		t.Skip("built without cgo: no dynamic loader")
+	}
+	const inside = "WEED_TEST_MOUNT_NAMESPACE"
+	if os.Getenv(inside) == "" {
+		if out, err := exec.Command("unshare", "--mount", "true").CombinedOutput(); err != nil {
+			t.Skipf("no mount namespace (a container without privileges?): %v: %s", err, out)
+		}
+		// Not os.Args[0], which TestWorkerBuild replaces
+		self := fmt.Sprintf("/proc/%d/exe", os.Getpid())
+		cmd := exec.Command("unshare", "--mount", self, "-test.run=^TestLandlockLoader$", "-test.v")
+		cmd.Env = append(os.Environ(), inside+"=1")
+		out, err := cmd.CombinedOutput()
+		t.Logf("in a mount namespace:\n%s", out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	defer func(d time.Duration) { dirCheckInterval = d }(dirCheckInterval)
+	dirCheckInterval = 20 * time.Millisecond
+	base := t.TempDir()
+	os.Chmod(filepath.Dir(base), 0o755)
+	os.Chmod(base, 0o777)
+	export := filepath.Join(base, "export")
+	os.Mkdir(export, 0o777)
+	os.Chmod(export, 0o777)
+	p, err := New(Options{Config: config.Config{Directory: export}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close(context.Background()) })
+	file := filepath.Join(export, "f")
+	if code, body := asNobody(p, "PUT", file); code != 200 {
+		t.Fatalf("PUT = %d (%s)", code, strings.TrimSpace(body))
+	}
+	pid := p.Workers()[0].PID
+
+	conf := p.launch.(*local).conf
+	confinement := func() *confinement {
+		conf.mu.Lock()
+		defer conf.mu.Unlock()
+		return conf.current
+	}
+	before := confinement()
+	time.Sleep(10 * dirCheckInterval)
+	if confinement() != before {
+		t.Error("the rules were made again, though nothing has changed")
+	}
+
+	b, err := os.ReadFile(loader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := filepath.Join(base, "loader")
+	if err := os.WriteFile(update, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mount(update, loader, "", unix.MS_BIND, ""); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Unmount(loader, unix.MNT_DETACH)
+	if out, err := exec.Command("true").CombinedOutput(); err != nil {
+		t.Skipf("the copy of the loader does not run (%s is noexec?): %v: %s", base, err, out)
+	}
+	time.Sleep(10 * dirCheckInterval)
+	// The worker that runs does not need the loader, and is not replaced
+	if code, body := asNobody(p, "PUT", file); code != 200 || p.Workers()[0].PID != pid {
+		t.Errorf("PUT to the worker that was running = %d (%s), by %v", code, strings.TrimSpace(body), p.Workers())
+	}
+	if _, err := p.Kill("nobody"); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := asNobody(p, "PUT", file); code != 200 || p.StartFailed() {
+		t.Errorf("PUT to a new worker, with another loader = %d (%s), StartFailed = %v", code, strings.TrimSpace(body), p.StartFailed())
+	}
+	// Still confined
+	if code, _ := asNobody(p, "PUT", filepath.Join(base, "outside")); code != 403 {
+		t.Errorf("PUT outside the exported directory = %d, want 403", code)
+	}
+	p.Close(context.Background())
 }
 
 // Workers bind no TCP port, and connect to none unless they make third-party copies

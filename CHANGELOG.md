@@ -6,6 +6,22 @@ MAJOR.MINOR.PATCH, as in Semantic Versioning: a version with a new MAJOR number 
 begins with Incompatible changes, what to change before upgrading to it. The guide's
 Upgrading page says what counts as incompatible.
 
+## Unreleased
+
+### New
+
+- The metric weed_worker_start_last_successful is 0 once a worker fails to start, until
+  one does: alert on it, as /healthz does not see it.
+
+### Fixed
+
+- After an update of glibc, weed could start no worker until it was restarted: every
+  request of an account without one got 503, while /healthz said that all was well. The
+  packages of weed, which are built with cgo, were affected. Workers now start with the
+  new glibc.
+- weed_worker_starts_total has its series from the start, at 0, as an alert would not see
+  the first failures otherwise.
+
 ## v0.2.2 (2026-12-07)
 
 ### New

@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.2</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -239,6 +239,12 @@
 <td>Worker processes started, by result (success, failure).</td>
 </tr>
 <tr>
+<td><span id="weed_worker_start_last_successful"><code>weed_worker_start_last_successful</code></span></td>
+<td>gauge</td>
+<td></td>
+<td>1 if the last worker that weed started did start; 0 if it failed: requests that need a new worker get 503 (see <a href="troubleshooting.html#unavailable">Troubleshooting</a>).</td>
+</tr>
+<tr>
 <td><span id="weed_worker_exits_total"><code>weed_worker_exits_total</code></span></td>
 <td>counter</td>
 <td>reason</td>
@@ -378,6 +384,7 @@ weed_requests_in_progress{kind=&quot;tpc_pull&quot;} 0
 weed_requests_in_progress{kind=&quot;tpc_push&quot;} 0
 weed_requests_in_progress{kind=&quot;upload&quot;} 0
 weed_workers 2
+weed_worker_starts_total{result=&quot;failure&quot;} 0
 weed_worker_starts_total{result=&quot;success&quot;} 3
 weed_worker_exits_total{reason=&quot;stopped&quot;} 1
 weed_crl_expiry_timestamp_seconds 1.793869616e+09
@@ -391,8 +398,9 @@ weed_reload_last_success_timestamp_seconds 1.793264817406e+09
 weed_reload_last_successful 1
 weed_banned_users 0
 weed_storage_unmounted 0
-weed_worker_blocked_threads 0</code></pre>
-<p>Series of a counter appear once something has been counted; weed_requests_in_progress and weed_restart_pending have every series from the start.</p>
+weed_worker_blocked_threads 0
+weed_worker_start_last_successful 1</code></pre>
+<p>Series of a counter appear once something has been counted; weed_requests_in_progress, weed_worker_starts_total and weed_restart_pending have every series from the start.</p>
 </div>
 <!-- end content -->
 </body>

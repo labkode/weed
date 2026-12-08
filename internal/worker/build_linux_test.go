@@ -77,4 +77,11 @@ func TestWorkerBuild(t *testing.T) {
 	if err := p.Check(); err == nil || !strings.Contains(err.Error(), "runs build "+own+" of weed, not this process's go:another") {
 		t.Fatalf("worker of another build: %v", err)
 	}
+	if !p.StartFailed() {
+		t.Error("StartFailed = false after a worker failed to start")
+	}
+	p.build = own
+	if err := p.Check(); err != nil || p.StartFailed() {
+		t.Errorf("StartFailed = %v after a worker started (%v)", p.StartFailed(), err)
+	}
 }

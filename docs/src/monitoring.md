@@ -162,7 +162,7 @@ With `metrics_address = "localhost:9180"`, scrape it from the host, e.g. through
 | a credential file cannot be read | `weed_reload_last_successful == 0` |
 | a restart has been pending for a day | `weed_restart_pending == 1`, for 1d |
 | servers run different builds | `count(count by (build) (weed_build_info)) > 1` |
-| workers cannot start | `increase(weed_worker_starts_total{result="failure"}[10m]) > 0` |
+| workers cannot start, which /healthz does not see | `weed_worker_start_last_successful == 0` |
 | workers fail | `increase(weed_worker_exits_total{reason="failed"}[10m]) > 0` |
 | too many workers (raise unix_users.max_workers) | `weed_workers > 0.9 * 256` |
 | third-party copies refused (raise tpc.max_transfers) | `increase(weed_tpc_rejected_total[1h]) > 0` |

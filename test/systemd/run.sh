@@ -220,6 +220,17 @@ t_remounted() { # weed $1 replaced alice's worker after $2, confined to the stor
 	logged "$2" 'the exported directory has changed since the worker started' && [ "$(main)" = "$1" ] ||
 		{ journalctl -u weed -o cat --since "$2" | grep -E 'exit|status=|directory|confine workers|Stopp|Starting|Main process' | cut -c1-300; return 1; }
 }
+t_loader() { # weed, the loader replaced by a copy, starts a worker of alice's anew
+	local ld pid
+	pid=$(main)
+	ld=$(readlink -f /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-aarch64.so.1 | xargs -n1 ls 2>/dev/null | head -1)
+	[ -n "$ld" ] && cp -a "$ld" "$ld.new" && mv "$ld.new" "$ld" || return 1 # -a: its SELinux label too
+	sleep 6 # weed looks at it every 5 seconds
+	pkill -f '^weed worker alice'
+	sleep 1
+	[ "$(code alice -T /etc/os-release $W/alice/l)" = 201 ] && [ "$(main)" = "$pid" ] &&
+		curl -s 127.0.0.1:9180/metrics | grep -x 'weed_worker_start_last_successful 1'
+}
 t_serves() { # alice's upload lands in the storage now at /data
 	for i in $(seq 180); do
 		[ "$(code alice -T /etc/os-release $W/alice/$1)" = 201 ] && [ -e /data/alice/$1 ] && return 0
@@ -335,6 +346,9 @@ check "systemctl reload re-reads the passwords: bob's, added, works" t_reload
 check "weed utils ban and unban" t_ban f
 check "a ban kills the user's worker at once, aborting the upload in progress" t_ban_kills
 check "weed limits measures a weed of its own, suggests no TasksMax for the guide's unit, and leaves nothing" t_limits
+# An update of glibc, which replaces the dynamic loader that workers of a build with cgo
+# execute: the same weed goes on starting workers
+check "the system's dynamic loader replaced, as an update does: the same weed starts workers" t_loader
 # A storage mounted over the exported directory, as for a remount: workers confined to
 # the directory as it was are replaced by workers confined to the storage
 as alice -o /dev/null $W/alice/f # a worker of alice's, ready

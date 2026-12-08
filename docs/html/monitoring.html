@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.2</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -299,8 +299,8 @@ each worker: its account, its pid, since when it runs, and how many requests wee
 <td><code>count(count by (build) (weed_build_info)) &gt; 1</code></td>
 </tr>
 <tr>
-<td>workers cannot start</td>
-<td><code>increase(weed_worker_starts_total{result="failure"}[10m]) &gt; 0</code></td>
+<td>workers cannot start, which /healthz does not see</td>
+<td><code>weed_worker_start_last_successful == 0</code></td>
 </tr>
 <tr>
 <td>workers fail</td>
