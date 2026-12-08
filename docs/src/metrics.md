@@ -31,12 +31,31 @@ weed serves these metrics at /metrics on `server.metrics_address`, in the Promet
 |----|----|----|----|
 | [`weed_yolo_requests_total`]{#weed_yolo_requests_total} | counter | result | Requests for [virtual files](yolo.html), and uploads that are thrown away, by result: served; failed, as the name asks; dropped before the end of the data, as the name asks or after `yolo.max_time`; refused, a name or a request that weed does not serve; busy, with `yolo.max_requests` in progress. |
 
+## By account {#by-account}
+
+By default, the metrics count the requests of all accounts together. To tell them apart:
+
+    [server]
+    metrics_by_account = true
+
+The metrics above, but for weed_tpc_rejected_total, then have a label more, account:
+
+    weed_tpc_bytes_total{mode="pull",account="alice"} 692252
+
+It is the account that the request logged in as; "none" if it did not, as with no credentials or those of a user who has no account; and "other" after the first 100 accounts to log in since weed started, so that the series stay few. For example, the data that third-party copies move for each account, and the requests of one:
+
+    sum by (account) (rate(weed_tpc_bytes_total[5m]))
+    sum by (method, code) (rate(weed_http_requests_total{account="alice"}[5m]))
+
+Whoever reads the metrics then sees the names of the accounts, as they do at /status. weed reads the option when it starts.
+
 ## Workers
 
 | Metric | Type | Labels | Meaning |
 |----|----|----|----|
 | [`weed_workers`]{#weed_workers} | gauge |  | Worker processes, including those finishing requests after being replaced. |
 | [`weed_worker_starts_total`]{#weed_worker_starts_total} | counter | result | Worker processes started, by result (success, failure). |
+| [`weed_worker_start_last_successful`]{#weed_worker_start_last_successful} | gauge |  | 1 if the last worker that weed started did start; 0 if it failed: requests that need a new worker get 503 (see [Troubleshooting](troubleshooting.html#unavailable)). |
 | [`weed_worker_exits_total`]{#weed_worker_exits_total} | counter | reason | Worker processes that exited, by reason: stopped when asked to (e.g. when idle), killed when their account was banned, failed otherwise. |
 | [`weed_storage_unmounted`]{#weed_storage_unmounted} | gauge |  | 1 while the storage that the exported directory was on is not mounted: requests get 503 until it is again, never served from the directory beneath (see [Installation](installation.html#mounted)). |
 | [`weed_worker_blocked_threads`]{#weed_worker_blocked_threads} | gauge |  | Threads of the worker processes that wait in the kernel, uninterruptibly: for a moment while they read or write files; for long while the storage does not answer, and then their requests do not end, nor do their workers exit, even when killed (see [Troubleshooting](troubleshooting.html#hung-storage)). |
@@ -88,6 +107,7 @@ weed serves these metrics at /metrics on `server.metrics_address`, in the Promet
     weed_requests_in_progress{kind="tpc_push"} 0
     weed_requests_in_progress{kind="upload"} 0
     weed_workers 2
+    weed_worker_starts_total{result="failure"} 0
     weed_worker_starts_total{result="success"} 3
     weed_worker_exits_total{reason="stopped"} 1
     weed_crl_expiry_timestamp_seconds 1.793869616e+09
@@ -102,5 +122,6 @@ weed serves these metrics at /metrics on `server.metrics_address`, in the Promet
     weed_banned_users 0
     weed_storage_unmounted 0
     weed_worker_blocked_threads 0
+    weed_worker_start_last_successful 1
 
-Series of a counter appear once something has been counted; weed_requests_in_progress and weed_restart_pending have every series from the start.
+Series of a counter appear once something has been counted; weed_requests_in_progress, weed_worker_starts_total and weed_restart_pending have every series from the start.

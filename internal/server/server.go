@@ -84,6 +84,9 @@ func New(cfg *config.Config) *Server {
 
 // Initialize sets up authentication and other server components
 func (s *Server) Initialize() error {
+	if s.Config.MetricsByAccount {
+		metrics.ByAccount(true)
+	}
 	if s.Config.RequireMount {
 		if err := checkMounted(s.Config.Directory); err != nil {
 			return err
@@ -353,8 +356,11 @@ func (s *Server) writeGauges(w io.Writer) {
 			float64(cert.Leaf.NotAfter.Unix()), nil, nil)
 	}
 	s.writeStatusGauges(w)
-	blocked := 0
+	blocked, starts := 0, 1.0
 	if s.Workers != nil {
+		if s.Workers.StartFailed() {
+			starts = 0
+		}
 		for _, wk := range s.Workers.Workers() {
 			blocked += wk.BlockedThreads
 		}
@@ -362,6 +368,8 @@ func (s *Server) writeGauges(w io.Writer) {
 	metrics.WriteGauge(w, "weed_worker_blocked_threads",
 		"Threads of the worker processes that wait in the kernel, uninterruptibly: for a moment while they read or write files; for long while the storage does not answer, and then their requests do not end, nor do their workers exit, even when killed.",
 		float64(blocked), nil, nil)
+	metrics.WriteGauge(w, "weed_worker_start_last_successful",
+		"1 if the last worker that weed started did start (0: requests that need a new worker get 503).", starts, nil, nil)
 }
 
 // healthz reports whether the exported directory responds (a hung network

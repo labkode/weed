@@ -148,7 +148,7 @@ The metric `weed_requests_in_progress{kind}` counts the same totals. Before a re
         static_configs:
           - targets: ["weed.example.org:9180"]
 
-With `metrics_address = "localhost:9180"`, scrape it from the host, e.g. through node_exporter's or your agent's local scraping, or listen on an address of the management network instead. [Metrics](metrics.html) lists every metric.
+With `metrics_address = "localhost:9180"`, scrape it from the host, e.g. through node_exporter's or your agent's local scraping, or listen on an address of the management network instead. [Metrics](metrics.html) lists every metric, and how to [tell accounts apart](metrics.html#by-account).
 
 ## What to alert on {#alerts}
 
@@ -162,9 +162,9 @@ With `metrics_address = "localhost:9180"`, scrape it from the host, e.g. through
 | a credential file cannot be read | `weed_reload_last_successful == 0` |
 | a restart has been pending for a day | `weed_restart_pending == 1`, for 1d |
 | servers run different builds | `count(count by (build) (weed_build_info)) > 1` |
-| workers cannot start | `increase(weed_worker_starts_total{result="failure"}[10m]) > 0` |
+| workers cannot start, which /healthz does not see | `weed_worker_start_last_successful == 0` |
 | workers fail | `increase(weed_worker_exits_total{reason="failed"}[10m]) > 0` |
 | too many workers (raise unix_users.max_workers) | `weed_workers > 0.9 * 256` |
 | third-party copies refused (raise tpc.max_transfers) | `increase(weed_tpc_rejected_total[1h]) > 0` |
-| third-party copies failing | `rate(weed_tpc_transfers_total{result="failure"}[1h]) / rate(weed_tpc_transfers_total[1h]) > 0.1` |
+| third-party copies failing | `sum(rate(weed_tpc_transfers_total{result="failure"}[1h])) / sum(rate(weed_tpc_transfers_total[1h])) > 0.1` |
 | server errors (507 aside: a full storage, or an account over its quota) | `sum(rate(weed_http_requests_total{code=~"5..",code!="507"}[5m])) / sum(rate(weed_http_requests_total[5m])) > 0.05` |

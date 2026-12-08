@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.2</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -297,6 +297,10 @@ $ curl -v --cert ... https://weed.example.org/proc/whoami     # how weed sees a 
 <tr>
 <td><code>cannot start a worker ...</code></td>
 <td>The worker could not start: weed logs why, e.g. a failed cgroup limit, or a binary that changed in place (see <a href="upgrading.html#old-binary">Upgrading</a>).</td>
+</tr>
+<tr>
+<td><code>cannot start a worker for alice: fork/exec /proc/self/exe: permission denied</code></td>
+<td>glibc was updated while weed, before v0.2.3, was running, and Landlock lets workers execute only the dynamic loader that weed started with: restart weed, and upgrade it. From v0.2.3, workers start with the new loader within 5 seconds.</td>
 </tr>
 <tr>
 <td><code>cannot start a worker for alice: fork/exec /proc/self/exe: function not implemented</code></td>

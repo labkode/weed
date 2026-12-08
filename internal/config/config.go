@@ -59,6 +59,8 @@ type Config struct {
 	// MetricsAddress serves /metrics, /status, the dashboard and /healthz without
 	// authentication ("" disables)
 	MetricsAddress string
+	// MetricsByAccount tells the metrics of requests apart by account too
+	MetricsByAccount bool
 	// AdminSocket is the control plane's Unix socket ("" disables), see internal/admin
 	AdminSocket string
 	// BansFile keeps the banned users across restarts ("": until weed stops)

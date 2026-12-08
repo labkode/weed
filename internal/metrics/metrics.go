@@ -2,12 +2,13 @@
 package metrics
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,7 +21,13 @@ type Vec struct {
 	seconds          bool // values are nanoseconds, written as seconds (see InSeconds)
 
 	mu     sync.RWMutex
-	values map[string]*atomic.Int64 // joined label values -> value
+	values map[series]*atomic.Int64
+}
+
+// A series is one of the values of a Vec
+type series struct {
+	labels  string // joined label values
+	account string // the value of the label account, which it does not have if "" (see ByAccount)
 }
 
 var (
@@ -29,7 +36,7 @@ var (
 )
 
 func newVec(kind, name, help string, labels ...string) *Vec {
-	v := &Vec{name: name, help: help, kind: kind, labels: labels, values: make(map[string]*atomic.Int64)}
+	v := &Vec{name: name, help: help, kind: kind, labels: labels, values: make(map[series]*atomic.Int64)}
 	registryMu.Lock()
 	registry = append(registry, v)
 	registryMu.Unlock()
@@ -53,11 +60,15 @@ func (v *Vec) InSeconds() *Vec {
 	return v
 }
 
-func (v *Vec) value(labelValues []string) *atomic.Int64 {
+// key joins label values, the labels of a series
+func (v *Vec) key(labelValues []string) string {
 	if len(labelValues) != len(v.labels) {
 		panic(fmt.Sprintf("metrics: %s takes %d labels, got %d", v.name, len(v.labels), len(labelValues)))
 	}
-	key := strings.Join(labelValues, "\x00")
+	return strings.Join(labelValues, "\x00")
+}
+
+func (v *Vec) value(key series) *atomic.Int64 {
 	v.mu.RLock()
 	val, ok := v.values[key]
 	v.mu.RUnlock()
@@ -79,8 +90,18 @@ func (v *Vec) Add(n int64, labelValues ...string) {
 		forwardChange(v, labelValues, n)
 		return
 	}
-	v.value(labelValues).Add(n)
+	v.value(series{labels: v.key(labelValues)}).Add(n)
 }
+
+// AddFor is Add, for a request of an account ("" if its credentials map to none). The
+// front process calls it: workers, each of which serves one account, call Add (see
+// Remote).
+func (v *Vec) AddFor(account string, n int64, labelValues ...string) {
+	v.value(series{v.key(labelValues), accountLabel(account)}).Add(n)
+}
+
+// IncFor is AddFor of one
+func (v *Vec) IncFor(account string, labelValues ...string) { v.AddFor(account, 1, labelValues...) }
 
 // Inc adds one to the value with the given label values
 func (v *Vec) Inc(labelValues ...string) { v.Add(1, labelValues...) }
@@ -89,25 +110,41 @@ func (v *Vec) Inc(labelValues ...string) { v.Add(1, labelValues...) }
 func (v *Vec) Dec(labelValues ...string) { v.Add(-1, labelValues...) }
 
 // Get returns the value with the given label values
-func (v *Vec) Get(labelValues ...string) int64 { return v.value(labelValues).Load() }
+func (v *Vec) Get(labelValues ...string) int64 {
+	return v.value(series{labels: v.key(labelValues)}).Load()
+}
+
+// GetFor returns the value with the given label values, of an account
+func (v *Vec) GetFor(account string, labelValues ...string) int64 {
+	return v.value(series{v.key(labelValues), accountLabel(account)}).Load()
+}
 
 func (v *Vec) write(w io.Writer) {
 	fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n", v.name, v.help, v.name, v.kind)
 	v.mu.RLock()
-	keys := make([]string, 0, len(v.values))
+	keys := make([]series, 0, len(v.values))
 	for k := range v.values {
 		keys = append(keys, k)
 	}
 	v.mu.RUnlock()
-	sort.Strings(keys)
+	slices.SortFunc(keys, func(a, b series) int {
+		return cmp.Or(cmp.Compare(a.labels, b.labels), cmp.Compare(a.account, b.account))
+	})
 	for _, k := range keys {
 		v.mu.RLock()
 		val := v.values[k].Load()
 		v.mu.RUnlock()
+		var names, values []string
+		if len(v.labels) > 0 {
+			names, values = slices.Clone(v.labels), strings.Split(k.labels, "\x00")
+		}
+		if k.account != "" {
+			names, values = append(names, "account"), append(values, k.account)
+		}
 		if v.seconds {
-			fmt.Fprintf(w, "%s%s %g\n", v.name, Labels(v.labels, strings.Split(k, "\x00")), float64(val)/1e9)
+			fmt.Fprintf(w, "%s%s %g\n", v.name, Labels(names, values), float64(val)/1e9)
 		} else {
-			fmt.Fprintf(w, "%s%s %d\n", v.name, Labels(v.labels, strings.Split(k, "\x00")), val)
+			fmt.Fprintf(w, "%s%s %d\n", v.name, Labels(names, values), val)
 		}
 	}
 }
@@ -161,6 +198,66 @@ func WriteGaugeSamples(w io.Writer, name, help string, labelNames []string, labe
 	}
 }
 
+// With ByAccount, the metrics of requests have a label more, account: the account that
+// the request logged in as, AccountNone if it did not, or AccountOther after the first
+// maxAccounts accounts, as each has series of its own
+const (
+	AccountNone  = "none"
+	AccountOther = "other"
+	maxAccounts  = 100
+)
+
+var (
+	byAccount  atomic.Bool
+	accountsMu sync.RWMutex
+	accounts   = map[string]bool{} // those that logged in, up to maxAccounts
+)
+
+// ByAccount says whether to count requests by account (server.metrics_by_account).
+// Call it before any is counted.
+func ByAccount(on bool) {
+	accountsMu.Lock()
+	clear(accounts)
+	accountsMu.Unlock()
+	byAccount.Store(on)
+}
+
+// LoggedIn notes that a request logged in as an account. The metrics name no other
+// accounts: valid credentials may map to ones that do not exist.
+func LoggedIn(account string) {
+	if !byAccount.Load() {
+		return
+	}
+	accountsMu.RLock()
+	known := accounts[account] || len(accounts) >= maxAccounts
+	accountsMu.RUnlock()
+	if known {
+		return
+	}
+	accountsMu.Lock()
+	defer accountsMu.Unlock()
+	if len(accounts) < maxAccounts {
+		accounts[account] = true
+	}
+}
+
+// accountLabel is the value of the label account for an account. It never changes once
+// the account has logged in.
+func accountLabel(account string) string {
+	if !byAccount.Load() {
+		return ""
+	}
+	accountsMu.RLock()
+	defer accountsMu.RUnlock()
+	switch {
+	case accounts[account]:
+		return account
+	case account == "" || len(accounts) < maxAccounts:
+		return AccountNone
+	}
+	return AccountOther
+}
+
 // The metrics weed records
 var (
 	HTTPRequests = NewCounter("weed_http_requests_total",
@@ -207,7 +304,8 @@ var remoteMetrics = map[*Vec]bool{
 	YoloRequests: true,
 }
 
-// maxRemoteSeries bounds the label sets workers can add to a metric
+// maxRemoteSeries bounds the label sets that the workers of an account can add to a
+// metric (those of all accounts, unless they are told apart: see ByAccount)
 const maxRemoteSeries = 64
 
 type change struct {
@@ -242,11 +340,13 @@ func forwardChange(v *Vec, labelValues []string, n int64) {
 }
 
 // Remote applies the changes forwarded by one worker. Workers are less trusted than
-// the front process: only the metrics they record are accepted, with a bounded
-// number of label sets.
+// the front process: only the metrics they record are accepted, as those of the
+// worker's account, with a bounded number of label sets.
 type Remote struct {
+	Account string // whose requests the worker serves
+
 	mu     sync.Mutex
-	gauges map[*Vec]map[string]int64 // net changes to gauges, undone by Close
+	gauges map[*Vec]map[series]int64 // net changes to gauges, undone by Close
 }
 
 // Apply records one forwarded change
@@ -266,22 +366,29 @@ func (r *Remote) Apply(line []byte) error {
 	if v == nil || len(c.Labels) != len(v.labels) {
 		return fmt.Errorf("unexpected metric change %s%v", c.Name, c.Labels)
 	}
-	key := strings.Join(c.Labels, "\x00")
+	key := series{v.key(c.Labels), accountLabel(r.Account)}
 	v.mu.RLock()
 	_, known := v.values[key]
-	full := len(v.values) >= maxRemoteSeries
+	n := 0
+	if !known {
+		for k := range v.values {
+			if k.account == key.account {
+				n++
+			}
+		}
+	}
 	v.mu.RUnlock()
-	if !known && full {
+	if n >= maxRemoteSeries {
 		return errors.New("too many label sets for " + c.Name)
 	}
-	v.value(c.Labels).Add(c.Delta)
+	v.value(key).Add(c.Delta)
 	if v.kind == "gauge" {
 		r.mu.Lock()
 		if r.gauges == nil {
-			r.gauges = make(map[*Vec]map[string]int64)
+			r.gauges = make(map[*Vec]map[series]int64)
 		}
 		if r.gauges[v] == nil {
-			r.gauges[v] = make(map[string]int64)
+			r.gauges[v] = make(map[series]int64)
 		}
 		r.gauges[v][key] += c.Delta
 		r.mu.Unlock()
@@ -295,7 +402,7 @@ func (r *Remote) Close() {
 	defer r.mu.Unlock()
 	for v, changes := range r.gauges {
 		for key, d := range changes {
-			v.value(strings.Split(key, "\x00")).Add(-d)
+			v.value(key).Add(-d)
 		}
 	}
 	r.gauges = nil

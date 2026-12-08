@@ -300,9 +300,10 @@ func startConfined(cmd *exec.Cmd, rules *landlock.Ruleset, s seccomp.Sockets) er
 // confiner watches the exported directory, and makes the ruleset of Landlock that
 // workers start with: again whenever the directory is another than it was, as the
 // rules name the directories themselves, and a storage mounted again over the
-// exported directory is one that they cannot reach. It alone touches the exported
-// directory, so that only it waits if the storage does not answer, not the starts of
-// workers.
+// exported directory is one that they cannot reach; and whenever a file that workers
+// execute is, as an update of glibc replaces the dynamic loader of a weed built with
+// cgo. It alone touches the exported directory, so that only it waits if the storage
+// does not answer, not the starts of workers.
 type confiner struct {
 	dir   string          // "" if there is none
 	rules []landlock.Rule // the exported directory first, if any (see Rules)
@@ -317,9 +318,10 @@ type confiner struct {
 }
 
 // confinement is the ruleset of Landlock that workers start with, of the exported
-// directory as it was when it was made
+// directory, and the files that they execute, as they were when it was made
 type confinement struct {
 	dir   fileID
+	execs []fileID // see executables
 	rules *landlock.Ruleset
 }
 
@@ -381,7 +383,13 @@ func (c *confiner) check() {
 	c.mu.Unlock()
 	// Gone, as when the storage mounted above it is no longer
 	gone := errors.Is(err, unix.ENOENT) && cur != nil && cur.dir != (fileID{})
-	if cur == nil || err == nil && id != cur.dir || gone {
+	// Only if the directory answers: the new rules would leave it out otherwise
+	execs, execErr := executables(c.rules)
+	updated := err == nil && execErr == nil && cur != nil && !slices.Equal(execs, cur.execs)
+	if updated {
+		slog.Info("weed's dynamic loader has been replaced (glibc updated?): workers start with the new one")
+	}
+	if cur == nil || err == nil && id != cur.dir || gone || updated {
 		next, err := c.confine()
 		c.mu.Lock()
 		c.err = err
@@ -405,6 +413,9 @@ func (c *confiner) check() {
 func (c *confiner) confine() (*confinement, error) {
 	next := &confinement{}
 	rules := slices.Clone(c.rules)
+	// Before the rules are made of them: if they are replaced in between, the next
+	// check makes the rules again
+	next.execs, _ = executables(rules)
 	var err error
 	if c.dir != "" {
 		var fd int
@@ -444,6 +455,23 @@ func (c *confiner) confine() (*confinement, error) {
 		return nil, err
 	}
 	return next, nil
+}
+
+// executables identifies the files that rules let workers execute: weed, and its
+// dynamic loader if it has one (see SystemRules)
+func executables(rules []landlock.Rule) ([]fileID, error) {
+	var ids []fileID
+	for _, r := range rules {
+		if r.Access != landlock.Exec {
+			continue
+		}
+		id, err := identify(unix.AT_FDCWD, r.Path)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // ruleset is a copy of the ruleset that workers start with now, and the exported

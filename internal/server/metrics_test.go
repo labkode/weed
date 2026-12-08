@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -96,6 +97,43 @@ func TestMetrics(t *testing.T) {
 	}
 	if strings.Contains(body, "weed_crl_expiry") || strings.Contains(body, "weed_tls_certificate_expiry") {
 		t.Error("expiry gauges without CRLs or a TLS certificate")
+	}
+}
+
+// With server.metrics_by_account, the metrics name the accounts that logged in, and no
+// one else
+func TestMetricsByAccount(t *testing.T) {
+	t.Cleanup(func() { metrics.ByAccount(false) })
+	n := newNode(t, func(cfg *config.Config, _ string) { cfg.MetricsByAccount = true })
+	requests := func(account, code string) int64 { return metrics.HTTPRequests.GetFor(account, "PUT", code) }
+	n.do("PUT", "/a", "12345")
+	n.do("PUT", "/a", "x", "Authorization", "none")
+	n.do("PUT", "/a", "x", "Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("mallory:guess")))
+	ro, _ := n.mint("/", `{"caveats":["activity:DOWNLOAD"]}`)
+	n.do("PUT", "/a", "x", "Authorization", "Bearer "+ro)
+	n.do("GET", "/a", "")
+	if a, b, c := requests(basicUser, "201"), requests("", "401"), requests(basicUser, "403"); a != 1 || b != 2 || c != 1 {
+		t.Errorf("%d uploads, %d without credentials, %d forbidden", a, b, c)
+	}
+	if got := metrics.HTTPResponseBytes.GetFor(basicUser, "GET"); got != 5 {
+		t.Errorf("downloaded %d bytes", got)
+	}
+	if a, b, c := metrics.Auth.GetFor(basicUser, "basic", "success"), metrics.Auth.GetFor(basicUser, "macaroon", "forbidden"), metrics.Auth.GetFor("", "none", "unauthorized"); a != 3 || b != 1 || c != 2 {
+		t.Errorf("logins: %d, forbidden: %d, unauthorized: %d", a, b, c)
+	}
+	body := scrape(t, n)
+	for _, want := range []string{
+		`weed_http_requests_total{method="PUT",code="201",account="` + basicUser + `"} 1`,
+		`weed_http_requests_total{method="PUT",code="401",account="none"} 2`,
+		`weed_requests_in_progress{kind="upload",account="` + basicUser + `"} 0`,
+		`weed_auth_requests_total{method="basic",result="success",account="` + basicUser + `"} 3`,
+	} {
+		if !strings.Contains(body, "\n"+want+"\n") {
+			t.Errorf("no %s in:\n%s", want, grepLines(body, "account="))
+		}
+	}
+	if strings.Contains(body, "mallory") {
+		t.Errorf("named an account that did not log in:\n%s", grepLines(body, "mallory"))
 	}
 }
 

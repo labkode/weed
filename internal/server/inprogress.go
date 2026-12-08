@@ -57,7 +57,7 @@ type inProgress struct {
 }
 
 func (p *inProgress) add(user, kind string, n int) {
-	metrics.RequestsInProgress.Add(int64(n), kind)
+	metrics.RequestsInProgress.AddFor(user, int64(n), kind)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.byUser == nil {

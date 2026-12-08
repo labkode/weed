@@ -30,7 +30,7 @@
 <body>
 <div class="header">
 	<a href="index.html"><span>weed administration guide</span></a>
-	<a class="version" href="changelog.html">for weed v0.2.2</a>
+	<a class="version" href="changelog.html">for the development version</a>
 </div>
 <div class="sidebar">
 	<div class="nav">
@@ -215,6 +215,16 @@
 </tr>
 </tbody>
 </table>
+<h2 id="by-account">By account</h2>
+<p>By default, the metrics count the requests of all accounts together. To tell them apart:</p>
+<pre><code>[server]
+metrics_by_account = true</code></pre>
+<p>The metrics above, but for weed_tpc_rejected_total, then have a label more, account:</p>
+<pre><code>weed_tpc_bytes_total{mode=&quot;pull&quot;,account=&quot;alice&quot;} 692252</code></pre>
+<p>It is the account that the request logged in as; "none" if it did not, as with no credentials or those of a user who has no account; and "other" after the first 100 accounts to log in since weed started, so that the series stay few. For example, the data that third-party copies move for each account, and the requests of one:</p>
+<pre><code>sum by (account) (rate(weed_tpc_bytes_total[5m]))
+sum by (method, code) (rate(weed_http_requests_total{account=&quot;alice&quot;}[5m]))</code></pre>
+<p>Whoever reads the metrics then sees the names of the accounts, as they do at /status. weed reads the option when it starts.</p>
 <h2 id="workers">Workers</h2>
 <table>
 <thead>
@@ -237,6 +247,12 @@
 <td>counter</td>
 <td>result</td>
 <td>Worker processes started, by result (success, failure).</td>
+</tr>
+<tr>
+<td><span id="weed_worker_start_last_successful"><code>weed_worker_start_last_successful</code></span></td>
+<td>gauge</td>
+<td></td>
+<td>1 if the last worker that weed started did start; 0 if it failed: requests that need a new worker get 503 (see <a href="troubleshooting.html#unavailable">Troubleshooting</a>).</td>
 </tr>
 <tr>
 <td><span id="weed_worker_exits_total"><code>weed_worker_exits_total</code></span></td>
@@ -378,6 +394,7 @@ weed_requests_in_progress{kind=&quot;tpc_pull&quot;} 0
 weed_requests_in_progress{kind=&quot;tpc_push&quot;} 0
 weed_requests_in_progress{kind=&quot;upload&quot;} 0
 weed_workers 2
+weed_worker_starts_total{result=&quot;failure&quot;} 0
 weed_worker_starts_total{result=&quot;success&quot;} 3
 weed_worker_exits_total{reason=&quot;stopped&quot;} 1
 weed_crl_expiry_timestamp_seconds 1.793869616e+09
@@ -391,8 +408,9 @@ weed_reload_last_success_timestamp_seconds 1.793264817406e+09
 weed_reload_last_successful 1
 weed_banned_users 0
 weed_storage_unmounted 0
-weed_worker_blocked_threads 0</code></pre>
-<p>Series of a counter appear once something has been counted; weed_requests_in_progress and weed_restart_pending have every series from the start.</p>
+weed_worker_blocked_threads 0
+weed_worker_start_last_successful 1</code></pre>
+<p>Series of a counter appear once something has been counted; weed_requests_in_progress, weed_worker_starts_total and weed_restart_pending have every series from the start.</p>
 </div>
 <!-- end content -->
 </body>

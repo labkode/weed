@@ -92,6 +92,7 @@ func SetAuthInfoInContext(ctx context.Context, authInfo *AuthInfo) context.Conte
 	ctx = context.WithValue(ctx, usernameContextKey, authInfo.Username)
 	ctx = context.WithValue(ctx, authInfoContextKey, authInfo)
 	logger.SetUsername(ctx, authInfo.Username)
+	metrics.LoggedIn(authInfo.Username)
 	return ctx
 }
 
@@ -585,8 +586,9 @@ func (as *AuthStore) UnifiedAuthMiddleware(next http.Handler) http.Handler {
 			case info != nil:
 				status[i] = "ok"
 				slog.DebugContext(ctx, "authenticated", "method", m.name, "user", info.Username, flow())
-				metrics.Auth.Inc(m.name, "success")
-				next.ServeHTTP(w, r.WithContext(SetAuthInfoInContext(ctx, info)))
+				ctx = SetAuthInfoInContext(ctx, info)
+				metrics.Auth.IncFor(info.Username, m.name, "success")
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			case err != nil:
 				status[i] = "fail"
@@ -609,13 +611,14 @@ func (as *AuthStore) UnifiedAuthMiddleware(next http.Handler) http.Handler {
 					level = slog.LevelInfo
 				}
 				slog.Log(ctx, level, "cannot serve anonymous requests", "error", err)
-				metrics.Auth.Inc("anonymous", "forbidden")
+				metrics.Auth.IncFor(logger.Nobody, "anonymous", "forbidden")
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
 			slog.DebugContext(ctx, "anonymous request", flow())
-			metrics.Auth.Inc("anonymous", "success")
-			next.ServeHTTP(w, r.WithContext(SetAuthInfoInContext(ctx, info)))
+			ctx = SetAuthInfoInContext(ctx, info)
+			metrics.Auth.IncFor(info.Username, "anonymous", "success")
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 
@@ -625,12 +628,12 @@ func (as *AuthStore) UnifiedAuthMiddleware(next http.Handler) http.Handler {
 				logger.SetUsername(ctx, forbiddenUser)
 			}
 			slog.DebugContext(ctx, "forbidden", "method", forbiddenBy, flow())
-			metrics.Auth.Inc(forbiddenBy, "forbidden")
+			metrics.Auth.IncFor(forbiddenUser, forbiddenBy, "forbidden")
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
 		slog.DebugContext(ctx, "authentication required", flow())
-		metrics.Auth.Inc("none", "unauthorized")
+		metrics.Auth.IncFor("", "none", "unauthorized")
 		as.challenge(w, "Authorization required")
 	})
 }
