@@ -6,6 +6,13 @@ MAJOR.MINOR.PATCH, as in Semantic Versioning: a version with a new MAJOR number 
 begins with Incompatible changes, what to change before upgrading to it. The guide's
 Upgrading page says what counts as incompatible.
 
+## Unreleased
+
+### Fixed
+
+- A request whose client goes before the answer counts as 499, in the log and in
+  weed_http_requests_total, rather than as 502, an error of the server.
+
 ## v0.2.3 (2026-12-08)
 
 ### New

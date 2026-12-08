@@ -52,7 +52,7 @@ Every request to the main port is logged once, when it ends, as a "request" reco
 | Attribute | Meaning |
 |----|----|
 | method, path, proto | the request |
-| status, bytes | the status code, and the bytes of the response body |
+| status, bytes | the status code, 499 if the client went before the answer, and the bytes of the response body |
 | duration | from the request to the end of the response |
 | user | the user that the credentials map to, also when the request was refused with 403; nobody for requests without credentials, or with credentials that were refused with 401 |
 | remote, user_agent | the client |
