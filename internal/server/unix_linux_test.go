@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1093,6 +1095,113 @@ func TestWorkerYolo(t *testing.T) {
 	}
 	if resp, _ := n.do("GET", n.ts.URL+"/healthz", ""); resp.StatusCode != 200 {
 		t.Errorf("/healthz: %d", resp.StatusCode)
+	}
+}
+
+// A request whose client goes before it is answered counts as 499, not as an error of
+// weed's; one whose worker dies, as 502
+func TestClientGone(t *testing.T) {
+	requests := func(method, code string) int64 { return metrics.HTTPRequests.Get(method, code) }
+	// begin makes a request that lasts, and returns two ways for its client to go:
+	// closing the connection, and breaking it
+	begin := func(t *testing.T, n *unixNode, method, path string, body io.Reader) (leave, reset func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		conns := make(chan net.Conn, 1)
+		tr := n.ts.Client().Transport.(*http.Transport).Clone()
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := new(net.Dialer).DialContext(ctx, network, addr)
+			conns <- conn
+			return conn, err
+		}
+		t.Cleanup(tr.CloseIdleConnections)
+		req, _ := http.NewRequestWithContext(ctx, method, n.url(path), body)
+		req.SetBasicAuth(basicUser, basicPass)
+		req.Header.Set("Depth", "0")
+		if body != nil {
+			req.ContentLength = 1 << 20
+		}
+		go func() {
+			if resp, err := tr.RoundTrip(req); err == nil {
+				resp.Body.Close()
+			}
+		}()
+		eventually(t, "the request to reach the worker", func() bool {
+			ws := n.srv.Workers.Workers()
+			return len(ws) == 1 && ws[0].Requests == 1
+		})
+		time.Sleep(200 * time.Millisecond) // the worker has the request, and waits
+		return cancel, func() {
+			conn := (<-conns).(*net.TCPConn)
+			conn.SetLinger(0)
+			conn.Close()
+		}
+	}
+	slow := func(cfg *config.Config) {
+		withYolo(cfg)
+		cfg.YoloMaxSilence = time.Minute
+	}
+	upload := func(t *testing.T) io.Reader { // which comes slowly
+		body, send := io.Pipe()
+		go func() {
+			for {
+				if _, err := send.Write(make([]byte, 1<<10)); err != nil {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}()
+		t.Cleanup(func() { body.Close() })
+		return body
+	}
+	for _, tc := range []struct {
+		name, method, path string
+		body               func(*testing.T) io.Reader
+		mod                func(*config.Config)
+	}{
+		{"a file's data that does not come yet", "GET", "/1kb-latency30s", nil, slow},
+		{"a listing", "PROPFIND", "/1kb-latency30s", nil, slow},
+		{"an upload thrown away", "PUT", "/null/ok/f", upload, slow},
+		{"an upload", "PUT", "/alice/f", upload, nil},
+	} {
+		n := newUnixNode(t, tc.mod)
+		if tc.mod == nil {
+			n.setup("/alice/", 0755, 6001, 6001)
+		}
+		for _, end := range []string{"the client leaves", "the connection breaks", "the worker dies"} {
+			t.Run(tc.name+", "+end, func(t *testing.T) {
+				if n.status("OPTIONS", "/", "") != 200 { // a worker, ready
+					t.Error("OPTIONS")
+				}
+				var body io.Reader
+				if tc.body != nil {
+					body = tc.body(t)
+				}
+				gone, failed := requests(tc.method, "499"), requests(tc.method, "502")
+				leave, reset := begin(t, n, tc.method, tc.path, body)
+				got, want := [2]int64{}, [2]int64{1, 0}
+				switch end {
+				case "the client leaves":
+					leave()
+				case "the connection breaks":
+					reset()
+				default:
+					if _, err := n.srv.Workers.Kill("alice"); err != nil {
+						t.Fatal(err)
+					}
+					want = [2]int64{0, 1}
+				}
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+					got = [2]int64{requests(tc.method, "499") - gone, requests(tc.method, "502") - failed}
+					if got == want {
+						break
+					}
+				}
+				if got != want {
+					t.Errorf("499 and 502: %v, want %v", got, want)
+				}
+			})
+		}
 	}
 }
 

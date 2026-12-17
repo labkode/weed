@@ -56,6 +56,7 @@ These are for a directory. [Virtual files](yolo.html) are read, and pushed to ot
 | 412 | an upload that does not match its Repr-Digest; a failed If-Match or If-None-Match; Overwrite: F onto an existing resource |
 | 413 | in yolo mode, an upload larger than `yolo.max_size`, or that would take longer than `yolo.max_time` |
 | 423 | a locked resource |
+| 499 | in the [log](logging.html) and the [metrics](metrics.html) only: the client went before the answer |
 | 501 | shared locks; third-party copies when disabled, or with credential delegation |
 | 503 | no worker for the account (`unix_users.max_workers`), too many third-party copies (`tpc.max_transfers`) or requests for virtual files (`yolo.max_requests`), with Retry-After; storage not responding (/healthz), the storage of the exported directory not mounted |
 
